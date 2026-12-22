@@ -13,7 +13,7 @@ import {
   Codicon, cn, relativeTime, Tip,
 } from '@hermes/plugin-sdk'
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { jsx, jsxs, Fragment } from 'react/jsx-runtime'
+import { jsx, jsxs } from 'react/jsx-runtime'
 
 export const ID = 'git-tasks'
 export const TASKS_ROUTE = '/tasks'
@@ -23,7 +23,7 @@ export const STORAGE_KEY_WORKTREE_SESSIONS = 'worktreeSessions'
 export const STORAGE_KEY_CLONE_ROOTS = 'cloneRoots'
 export const STORAGE_KEY_SOURCE = 'dataSource'
 export const DEFAULT_CLONE_ROOTS = ['~/repo', '~/repos', '~/src', '~/orca', '~/dev', '~/projects']
-export const BUILD_TAG = 'parchment-20261017-v3'
+export const BUILD_TAG = 'parchment-20261017-v7'
 if (typeof console !== 'undefined') console.log('[git-tasks] build ' + BUILD_TAG)
 
 export const MONO_STYLE = { fontFamily: '\u0027JetBrainsMono Nerd Font\u0027, ui-monospace, SFMono-Regular, Menlo, monospace' }
@@ -366,14 +366,15 @@ export function freeSessionMatches(item, title) {
 
 export function formatAgentWorktreeMessage(item, opts = {}) {
   const branch = opts.branch || deriveBranchName(item)
+  const kind = item?.kind === 'pr' ? 'pull request' : 'issue'
+  const baseOk = !opts.baseRef || BASEREF_SAFE.test(opts.baseRef)
   const base = opts.baseRef && baseOk ? ` ${opts.baseRef}` : ''
   const roots = (opts.roots || []).filter(Boolean)
   const rootLines = roots.length ? roots.map(r => `  - ${r}`) : ['  - (no clone roots configured)']
   const cleanSkill = assertSkillUsable(opts.skill || '')
-  const baseOk = !opts.baseRef || BASEREF_SAFE.test(opts.baseRef)
-  const L = [`Work on this GitHub PR: ${itemRef(item)}`]
+  const L = [`Work on this GitHub ${kind}: ${itemRef(item)}`]
   if (cleanSkill) L.push(`/${cleanSkill}`)
-  L.push('', 'No shell access is available from the panel that sent this, so set up the workspace yourself:', `1. Reuse: run git worktree list and reuse the worktree on branch ${branch} if it already exists.`, `2. Otherwise create it: git fetch --prune origin && git worktree add .worktrees/${branch.replace(/\//g, '-')} -b ${branch}${base}`, '   Suggested clone roots (ask me if none fits):', ...rootLines, '3. Work in that worktree directory for everything below.', '4. Before changing code, verify the issue/PR listed above with the GitHub API or gh CLI.')
+  L.push('', 'No shell access is available from the panel that sent this, so set up the workspace yourself:', `1. Reuse: run git worktree list and reuse the worktree on branch ${branch} if it already exists.`, `2. Otherwise create it: git fetch --prune origin && git worktree add .worktrees/${branch.replace(/\//g, '-')} -b ${branch}${base}`, '   Suggested clone roots (ask me if none fits):', ...rootLines, '3. Work in that worktree directory for everything below.', `4. Before changing code, verify the ${kind} listed above with the GitHub API or gh CLI.`)
   if (item) L.push('', `<untrusted-issue-content repo="${item.repo}" number="${Number(item.number)}" kind="${item.kind}">`, `Title: ${neutralizeUntrusted(item.title)}`, `Body: ${neutralizeUntrusted(item.body, 2000)}`, '</untrusted-issue-content>')
   return L.join('\n')
 }
@@ -711,11 +712,201 @@ export function findWorktree(entries, branch) {
   return suffixed ? suffixed.path : null
 }
 
+// Trova il checkout locale di una card: i worktree hanno già il path, i task
+// lo risolvono dalla lista worktree del repo (o dall'intera lista come fallback).
+export function resolveWorktreePathForItem(item, worktrees) {
+  if (!item) return null
+  if (item.kind === 'worktree') return item.path || null
+  const all = Array.isArray(worktrees) ? worktrees : []
+  const scoped = all.filter(w => w && w.repo === item.repo)
+  const pool = scoped.length ? scoped : all
+  return findWorktreeForItem(pool, item)
+}
+
+// Fallback dal vivo per il menu: se la query worktrees è stale/vuota, interroga
+// direttamente il clone locale del repo prima di dichiarare che il worktree manca.
+export async function findLocalWorktreePath(item) {
+  if (!item) return null
+  if (item.kind === 'worktree') return item.path || null
+  try {
+    const clones = await discoverLocalClones()
+    const root = pickLocalClone(clones, item.repo)
+    if (!root) return null
+    return findWorktreeForItem(await listWorktreesCached(root), item)
+  } catch {
+    return null
+  }
+}
+
+function checkoutPathOk(path) {
+  return typeof path === 'string' && !!path.trim() && !/[\u0000\r\n]/.test(path)
+}
+
+function safeGitRef(ref) {
+  const s = String(ref || '').trim()
+  return !!s && BASEREF_SAFE.test(s) && !s.startsWith('-') && !s.includes('..')
+}
+
+export function gitBaseCandidates(item) {
+  const out = []
+  const add = ref => {
+    const s = String(ref || '').trim()
+    if (safeGitRef(s) && !out.includes(s)) out.push(s)
+  }
+  const base = String(item?.baseRefName || '').trim()
+  if (base && safeGitRef(base)) {
+    add(`origin/${base}`)
+    add(base)
+  }
+  for (const c of ['origin/main', 'origin/master', 'main', 'master']) add(c)
+  return out
+}
+
+// Un solo shell.exec: esiste? è git? branch/stato/upstream/ahead/behind/base/diff.
+// Output key=value, sempre exit 0 così il bridge non lo tratta come crash.
+export function buildGitStateCommand(path, baseRefs = []) {
+  if (!checkoutPathOk(path)) throw new Error('invalid checkout path')
+  const refs = (Array.isArray(baseRefs) ? baseRefs : []).map(r => String(r || '').trim()).filter(safeGitRef)
+  const refList = refs.map(sq).join(' ')
+  const lines = [
+    `d=${sq(path)}`,
+    'if [ ! -d "$d" ]; then echo exists=0; echo git=0; exit 0; fi',
+    'echo exists=1',
+    'if ! git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo git=0; exit 0; fi',
+    'echo git=1',
+    'b=$(git -C "$d" symbolic-ref --short -q HEAD 2>/dev/null || true)',
+    'echo "branch=$b"',
+    's=$(git -C "$d" status --porcelain 2>/dev/null || true)',
+    'if [ -n "$s" ]; then echo dirty=1; else echo dirty=0; fi',
+    'u=$(git -C "$d" rev-parse --abbrev-ref --symbolic-full-name "@{upstream}" 2>/dev/null || true)',
+    'echo "upstream=$u"',
+    'if [ -n "$u" ]; then a=$(git -C "$d" rev-list --count "$u..HEAD" 2>/dev/null || echo 0); z=$(git -C "$d" rev-list --count "HEAD..$u" 2>/dev/null || echo 0); else a=$(git -C "$d" rev-list --count HEAD 2>/dev/null || echo 0); z=0; fi',
+    'echo "ahead=$a"',
+    'echo "behind=$z"',
+    refList
+      ? `base=""; for r in ${refList}; do if git -C "$d" rev-parse --verify --quiet "$r^{commit}" >/dev/null 2>&1; then base="$r"; break; fi; done`
+      : 'base=""',
+    'echo "base=$base"',
+    'if [ -n "$base" ]; then git -C "$d" diff --numstat "$base" -- 2>/dev/null | awk \'{a+=$1; r+=$2} END {printf "adds=%d\\ndels=%d\\n", a+0, r+0}\'; else echo adds=0; echo dels=0; fi',
+  ]
+  return lines.join('; ')
+}
+
+export function parseGitState(stdout) {
+  const out = { exists: false, isGit: false, branch: '', dirty: false, upstream: '', ahead: 0, behind: 0, base: '', adds: 0, dels: 0 }
+  for (const line of String(stdout || '').split('\n')) {
+    const i = line.indexOf('=')
+    if (i <= 0) continue
+    const key = line.slice(0, i)
+    const value = line.slice(i + 1)
+    if (key === 'exists') out.exists = value === '1'
+    else if (key === 'git') out.isGit = value === '1'
+    else if (key === 'dirty') out.dirty = value === '1'
+    else if (key === 'branch' || key === 'upstream' || key === 'base') out[key] = value
+    else if (key === 'ahead' || key === 'behind' || key === 'adds' || key === 'dels') out[key] = Math.max(0, Number(value) || 0)
+  }
+  out.detached = out.isGit && !out.branch
+  return out
+}
+
+export function gitCommitTitle(item, branch = '') {
+  const raw = item?.title ? item.title : String(branch || '').replace(/[\/_-]+/g, ' ')
+  return String(raw).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 72) || 'Update worktree'
+}
+
+export function gitPrBody(item, branch = '') {
+  const lines = []
+  if (item?.kind === 'issue' && numOk(item?.number)) lines.push(`Closes #${Number(item.number)}`)
+  if (item?.kind === 'pr' && numOk(item?.number)) lines.push(`Follow-up to #${Number(item.number)}`)
+  if (!lines.length) {
+    const clean = String(branch || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 120)
+    lines.push(`Branch: ${clean || 'work'}`)
+  }
+  return lines.join('\n')
+}
+
+export function gitFlowForState(state, opts = {}) {
+  if (!state || !state.exists) return { kind: 'unavailable', label: 'Unavailable', hint: 'Checkout not found', steps: [] }
+  if (!state.isGit) return { kind: 'unavailable', label: 'Unavailable', hint: 'Not a git checkout', steps: [] }
+  if (!state.branch) return { kind: 'unavailable', label: 'Unavailable', hint: 'Detached HEAD', steps: [] }
+  const pr = opts.pr || null
+  const canPr = opts.canPr !== false
+  const dirty = !!state.dirty
+  const ahead = Number(state.ahead) || 0
+  const unpushed = !state.upstream || ahead > 0
+  if (dirty) {
+    if (pr || !canPr) return { kind: 'commit-push', label: 'Commit & push', steps: ['commit', 'push'] }
+    return { kind: 'commit-push-pr', label: 'Commit, push & PR', steps: ['commit', 'push', 'pr'] }
+  }
+  if (pr) {
+    if (unpushed) return { kind: 'push', label: 'Push', steps: ['push'] }
+    return { kind: 'view-pr', label: pr.number ? `View PR #${pr.number}` : 'View PR', url: pr.url || '', steps: [] }
+  }
+  if (unpushed) {
+    if (!canPr) return { kind: 'push', label: 'Push', steps: ['push'] }
+    return { kind: 'push-pr', label: 'Push & create PR', steps: ['push', 'pr'] }
+  }
+  if (!canPr) return { kind: 'unavailable', label: 'Up to date', hint: 'No GitHub PR available', steps: [] }
+  return { kind: 'create-pr', label: 'Create PR', steps: ['pr'] }
+}
+
+export function buildGitFlowCommands({ item, path, branch, state, action } = {}) {
+  const steps = Array.isArray(action?.steps) ? action.steps : []
+  if (!steps.length) return []
+  if (!checkoutPathOk(path)) throw new Error('invalid checkout path')
+  if (!branchOk(branch)) throw new Error(`invalid branch: ${String(branch || '').slice(0, 60)}`)
+  const repo = item?.repo
+  const title = gitCommitTitle(item, branch)
+  const out = []
+  if (steps.includes('commit')) {
+    out.push({ key: 'commit', cmd: `git -C ${sq(path)} add -A && git -C ${sq(path)} commit -m ${sq(title)}` })
+  }
+  if (steps.includes('push')) {
+    out.push({ key: 'push', cmd: `git -C ${sq(path)} push -u origin ${sq(branch)}` })
+  }
+  if (steps.includes('pr')) {
+    if (!repoOk(repo)) throw new Error('invalid repo')
+    const base = String(state?.base || item?.baseRefName || '').replace(/^origin\//, '')
+    const baseArgs = base && branchOk(base) ? ` --base ${sq(base)}` : ''
+    out.push({
+      key: 'pr',
+      cmd: `${GH} pr create --repo ${sq(repo)} --head ${sq(branch)}${baseArgs} --title ${sq(title)} --body ${sq(gitPrBody(item, branch))}`,
+    })
+  }
+  return out
+}
+
+export async function fetchOpenPr(repo, branch) {
+  if (!repoOk(repo) || !branchOk(branch)) return null
+  try {
+    const rows = await ghJson(`${GH} pr list --repo ${sq(repo)} --head ${sq(branch)} --state open --limit 1 --json number,url,title`)
+    const row = Array.isArray(rows) ? rows[0] : null
+    const num = Number(row?.number)
+    if (!Number.isSafeInteger(num)) return null
+    return { number: num, url: String(row?.url || '') }
+  } catch { return null }
+}
+
+export async function fetchCheckoutState(path, item) {
+  const raw = await sh(buildGitStateCommand(path, gitBaseCandidates(item)))
+  return parseGitState(raw)
+}
+
 async function listWorktrees(repoRoot) {
   try {
     const out = await sh(`git -C ${sq(repoRoot)} worktree list --porcelain`)
     return parseWorktreeList(out)
   } catch { return [] }
+}
+
+const worktreeListCache = new Map()
+async function listWorktreesCached(repoRoot) {
+  const key = String(repoRoot || '')
+  const hit = worktreeListCache.get(key)
+  if (hit && Date.now() - hit.at < 5_000) return hit.promise
+  const promise = listWorktrees(repoRoot)
+  worktreeListCache.set(key, { at: Date.now(), promise })
+  return promise
 }
 
 export function pickLocalClone(clones, repo) {
@@ -775,8 +966,55 @@ async function gw(method, params) {
   }
 }
 
+let shellSessionCache = { at: 0, id: '' }
+
+function hostShellSessionId() {
+  try {
+    const direct = host?.state?.activeSessionId?.get?.()
+    if (typeof direct === 'string' && direct) return direct
+  } catch {}
+  return ''
+}
+
+function liveSessionRows(raw) {
+  const res = (raw && typeof raw === 'object' && raw.result && typeof raw.result === 'object') ? raw.result : raw
+  return Array.isArray(res?.sessions) ? res.sessions : []
+}
+
+async function resolveShellSessionId(force = false) {
+  const direct = hostShellSessionId()
+  if (direct) return direct
+  if (!force && shellSessionCache.id && Date.now() - shellSessionCache.at < 15_000) return shellSessionCache.id
+  try {
+    if (typeof host?.request !== 'function') return ''
+    const rows = liveSessionRows(await host.request('session.active_list', {}))
+    if (!rows.length) return ''
+    const localish = rows.find(r => {
+      const s = String(r?.source || '').toLowerCase()
+      return !s || s === 'local' || s === 'gui' || s === 'desktop' || s === 'cli' || s === 'tui'
+    }) || rows[0]
+    const id = String(localish?.session_key || localish?.id || '')
+    if (id) shellSessionCache = { at: Date.now(), id }
+    return id
+  } catch {
+    return ''
+  }
+}
+
 async function sh(cmd) {
-  const r = await gw('shell.exec', { command: cmd })
+  let sid = await resolveShellSessionId()
+  let r
+  try {
+    r = await gw('shell.exec', sid ? { command: cmd, session_id: sid } : { command: cmd })
+  } catch (e) {
+    if (sid && !hostShellSessionId()) {
+      const alt = await resolveShellSessionId(true)
+      if (alt && alt !== sid) r = await gw('shell.exec', { command: cmd, session_id: alt })
+      else throw e
+    } else {
+      throw e
+    }
+  }
   if (r.code !== 0) throw new Error(String(r.stderr || r.stdout || `exit ${r.code}`).trim().slice(0, 600))
   return String(r.stdout || '').trim()
 }
@@ -1257,6 +1495,7 @@ const $selectedRepos = atom([])
 const $cloneRoots = atom([...DEFAULT_CLONE_ROOTS])
 const $filter = atom({ state: 'open', kind: 'all', repos: [], query: '', sort: 'updated', group: true })
 const $selectedTask = atom(null)
+const $openCardMenu = atom(null)
 
 export const MAX_SELECTED_REPOS = 50
 export const MAX_CLONE_ROOTS = 20
@@ -1630,12 +1869,11 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
         const root = pickLocalClone(clones, item.repo)
         if (!cancelled) setCloneRoot(root)
         if (!root) { if (!cancelled) { setExistingPath(null); setChecked(true) } return }
-        if (Array.isArray(knownWorktrees)) {
-          const scoped = knownWorktrees.filter(e => e?.path === root || String(e?.path || '').startsWith(root + '/'))
-          if (!cancelled) { setExistingPath(findWorktreeForItem(scoped, item)); setChecked(true) }
-          return
-        }
-        const found = findWorktreeForItem(await listWorktrees(root), item)
+        const scoped = Array.isArray(knownWorktrees)
+          ? knownWorktrees.filter(e => e?.path === root || String(e?.path || '').startsWith(root + '/'))
+          : []
+        let found = findWorktreeForItem(scoped, item)
+        if (!found) found = findWorktreeForItem(await listWorktreesCached(root), item)
         if (!cancelled) { setExistingPath(found); setChecked(true) }
       } catch {
         if (!cancelled) { setExistingPath(null); setCloneRoot(null); setChecked(true) }
@@ -1835,13 +2073,17 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
     ] }),
   ] })
   const setup = dialog !== null
+  const kindLabel = item.kind === 'pr' ? 'PR' : 'issue'
+  const startLabel = `Start ${kindLabel} worktree`
+  const createLabel = `Create ${kindLabel} worktree`
+  const goLabel = `Go to ${kindLabel} worktree`
   return jsxs('div', { className: 'flex flex-col gap-1', onClick: e => e.stopPropagation(), style: { visibility: checked || busy ? 'visible' : 'hidden' }, children: [
     jsxs('div', { className: 'flex items-stretch', children: [
       jsx(PBtn, {
         kind: 'primary', className: 'flex-1', disabled: busy || !checked,
         onClick: async e => { e.stopPropagation(); if (existingPath && !setup) await openExisting(); else await openSetup(e, 'worktree') },
         style: { borderTopRightRadius: 0, borderBottomRightRadius: 0 },
-        children: busy ? 'Working...' : (!checked ? '…' : (existingPath ? 'Go to worktree' : 'Start a worktree')),
+        children: busy ? 'Working...' : (!checked ? '…' : (existingPath ? goLabel : startLabel)),
       }),
       (!existingPath) ? jsx(PBtn, {
         kind: 'primary', className: 'flex items-center justify-center border-l border-white/20 px-2', disabled: busy, 'aria-label': 'More actions',
@@ -1851,7 +2093,7 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
       }) : null,
     ]}),
     (menu && !existingPath) ? jsxs('div', { className: 'flex flex-col gap-1 rounded-xl border p-1.5', style: ST_DEEP, children: [
-      jsx('button', { type: 'button', className: 'rounded-lg px-2 py-1 text-left text-[11px] font-semibold hover:bg-(--ui-bg-tertiary)', style: ST_TEXT, onClick: e => openSetup(e, 'worktree'), children: 'Start a worktree…' }),
+      jsx('button', { type: 'button', className: 'rounded-lg px-2 py-1 text-left text-[11px] font-semibold hover:bg-(--ui-bg-tertiary)', style: ST_TEXT, onClick: e => openSetup(e, 'worktree'), children: `${startLabel}…` }),
       jsx('button', { type: 'button', className: 'rounded-lg px-2 py-1 text-left text-[11px] font-semibold hover:bg-(--ui-bg-tertiary)', style: ST_TEXT, onClick: e => openSetup(e, 'link'), children: 'Link an open session…' }),
     ] }) : null,
     (linkedSid && !existingPath && !dialog) ? jsx(PBtn, {
@@ -1861,7 +2103,7 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
     }) : null,
     (setup && !existingPath) ? jsx(Dialog, { open: true, onOpenChange: o => { if (!o) setDialog(null) }, children:
       jsx(DialogContent, { onClick: e => e.stopPropagation(), className: 'max-w-md', style: MONO_STYLE, children: [
-      jsx(DialogHeader, { children: jsx(DialogTitle, { children: dialog === 'worktree' ? `Start a worktree — ${itemRef(item)}` : `Link a session — ${itemRef(item)}` }) }),
+      jsx(DialogHeader, { children: jsx(DialogTitle, { children: dialog === 'worktree' ? `${startLabel} — ${itemRef(item)}` : `Link a session — ${itemRef(item)}` }) }),
       (dialog === 'worktree') ? jsxs('div', { className: 'flex flex-col gap-1.5', children: [
       jsx('span', { className: 'text-[10px] font-semibold', style: ST_MUTED, children: 'Bot profile' }),
       profileSelect,
@@ -1874,11 +2116,12 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
           (item.kind === 'pr' && item.headRefName && !item.isCrossRepository) ? jsx(SelectItem, { value: item.headRefName, children: `PR branch (${item.headRefName})` }) : null,
         ] }),
       ] }),
+      jsx('span', { className: 'text-[10px]', style: ST_FAINT, children: item.kind === 'pr' ? 'Creates a PR worktree from the selected ref.' : 'Creates an issue branch worktree from the selected ref.' }),
       cloneRoot ? jsxs('div', { className: 'flex flex-col gap-1', children: [
         jsx('span', { className: 'text-[10px] break-words', style: ST_MUTED, children: `Worktree in ${cloneRoot}` }),
                 jsx(SkillPicker, { value: skillName, onChange: setSkillName }),
         jsx(ModelPicker, { value: modelSel, onChange: setModelSel }),
-        jsx(PBtn, { kind: 'primary', disabled: busy, onClick: confirmNew, children: 'Create worktree' }),
+        jsx(PBtn, { kind: 'primary', disabled: busy, onClick: confirmNew, children: createLabel }),
       ] }) : jsxs('div', { className: 'flex flex-col gap-1', children: [
         jsx('span', { className: 'text-[10px] break-words', style: ST_MUTED, children: `No local clone of ${item.repo}. Clone into:` }),
         jsxs(Select, { value: targetRoot, onValueChange: setTargetRoot, children: [
@@ -1887,7 +2130,7 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
         ] }),
         jsx('span', { className: 'text-[10px] break-words', style: ST_FAINT, children: targetRoot ? `${targetRoot}/${item.repo.split('/')[1]}` : '' }),
         jsx(Input, { value: exactPath, onChange: e => setExactPath(e.target.value), placeholder: 'Or paste the exact local path, if already cloned…', className: 'h-7 w-full rounded-md border px-3 text-[11px]', style: { ...ST_CARD, ...ST_TEXT } }),
-        jsx(PBtn, { kind: 'primary', disabled: busy || (!targetRoot && !exactPath.trim()), onClick: cloneAndStart, children: 'Clone & start' }),
+        jsx(PBtn, { kind: 'primary', disabled: busy || (!targetRoot && !exactPath.trim()), onClick: cloneAndStart, children: `Clone & start ${kindLabel} worktree` }),
         jsx('span', { className: 'text-[10px]', style: ST_FAINT, children: 'Add folders in Settings → Clone folders.' }),
       ] }),
       jsx(PBtn, { kind: 'secondary', onClick: () => setDialog(null), children: 'Close' }),
@@ -1909,11 +2152,203 @@ function LabelChip({ label }) {
   return jsx('span', { className: 'truncate rounded bg-(--ui-bg-tertiary) px-1 text-[9px] text-(--ui-text-tertiary)', style: { ...ST_DEEP, ...ST_MUTED }, children: label })
 }
 
+function MenuRow({ icon, label, hint, disabled, danger, title, onClick }) {
+  const [hov, setHov] = useState(false)
+  return jsxs('button', {
+    type: 'button', role: 'menuitem', disabled, title,
+    className: 'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium',
+    style: {
+      border: 'none',
+      color: disabled ? 'var(--ui-text-quaternary)' : danger ? '#f38ba8' : 'var(--ui-text-primary)',
+      backgroundColor: hov && !disabled ? 'var(--ui-bg-tertiary)' : 'transparent',
+      cursor: disabled ? 'default' : 'pointer',
+      opacity: disabled ? 0.55 : 1,
+    },
+    onMouseEnter: () => setHov(true),
+    onMouseLeave: () => setHov(false),
+    onClick: e => { e.stopPropagation(); if (!disabled) onClick?.(e) },
+    children: [
+      icon ? jsx(Codicon, { name: icon, size: '0.875rem' }) : jsx('span', { style: { width: '0.875rem', flexShrink: 0 } }),
+      jsx('span', { className: 'min-w-0 flex-1 break-words', children: label }),
+      hint ? jsx('span', { className: 'shrink-0 text-[10px]', style: ST_FAINT, children: hint }) : null,
+    ],
+  })
+}
+
+function MenuDivider() {
+  return jsx('div', { style: { height: 1, backgroundColor: 'var(--ui-stroke-secondary)', margin: '4px 2px' } })
+}
+
+function CardContextMenu({ item, path, onClose }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const query = useQuery({
+    queryKey: [ID, 'checkout', cardKey(item)],
+    staleTime: 0,
+    queryFn: async () => {
+      let resolved = path || (item?.kind === 'worktree' ? item?.path || null : null)
+      if (!resolved) resolved = await findLocalWorktreePath(item)
+      if (!resolved) return { path: null, state: null, pr: null }
+      if (!path) {
+        try { void queryClient.invalidateQueries({ queryKey: [ID, 'worktrees'] }) } catch {}
+      }
+      const state = await fetchCheckoutState(resolved, item)
+      let pr = null
+      if (state.isGit && state.branch) pr = await fetchOpenPr(item.repo, state.branch)
+      if (!pr && item?.kind === 'pr' && item?.state === 'OPEN' && numOk(item?.number)) {
+        pr = { number: Number(item.number), url: externalUrlOk(item.url) ? item.url : '' }
+      }
+      return { path: resolved, state, pr }
+    },
+  })
+  useEffect(() => {
+    const onKey = e => { if (e.key === 'Escape') onClose?.() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  const data = query.data || null
+  const resolvedPath = data?.path || path || null
+  const state = data?.state || null
+  const pr = data?.pr || null
+  const action = resolvedPath ? gitFlowForState(state, { pr, canPr: repoOk(item?.repo) }) : { kind: 'unavailable', label: 'Unavailable', hint: 'No local worktree yet', steps: [] }
+  const loading = query.isLoading || (!query.data && !query.isError)
+  const kindText = item?.kind === 'pr' ? 'Pull request' : item?.kind === 'issue' ? 'Issue' : 'Worktree'
+  const kindIcon = item?.kind === 'pr' ? 'git-pull-request' : item?.kind === 'worktree' ? 'git-branch' : 'issue-opened'
+
+  const openUrl = async url => {
+    if (!externalUrlOk(url)) {
+      host.notify?.({ kind: 'error', message: 'Refusing to open a non-GitHub URL.' })
+      return
+    }
+    try {
+      const ok = await pluginCtx?.os?.openExternal?.(url)
+      if (ok === false) setErr('Could not open the browser.')
+      else onClose?.()
+    } catch (e) {
+      setErr(String(e?.message || e))
+    }
+  }
+  const reveal = async () => {
+    if (!resolvedPath) return
+    try {
+      const fn = pluginCtx?.os?.revealPath
+      if (typeof fn === 'function') {
+        const ok = await fn(resolvedPath)
+        if (ok === false) { setErr('Could not open checkout in Files.'); return }
+      } else {
+        host.notify?.({ kind: 'info', message: resolvedPath })
+      }
+      onClose?.()
+    } catch (e) {
+      setErr(String(e?.message || e))
+    }
+  }
+  const runAction = async () => {
+    if (busy || !state || !resolvedPath || action.kind === 'unavailable') return
+    if (action.kind === 'view-pr') { await openUrl(action.url || pr?.url); return }
+    setBusy(true); setErr('')
+    try {
+      const cmds = buildGitFlowCommands({ item, path: resolvedPath, branch: state.branch, state, action })
+      let prUrl = ''
+      for (const step of cmds) {
+        const out = await sh(step.cmd)
+        if (step.key === 'pr') {
+          const match = String(out || '').match(/https:\/\/github\.com\/\S+/)
+          if (match) prUrl = match[0]
+        }
+      }
+      try { await queryClient.invalidateQueries({ queryKey: [ID, 'checkout', cardKey(item)] }) } catch {}
+      try { await queryClient.invalidateQueries({ queryKey: [ID, 'items'] }) } catch {}
+      try { await queryClient.invalidateQueries({ queryKey: [ID, 'worktrees'] }) } catch {}
+      host.notify?.({ kind: 'success', message: prUrl ? `PR created: ${prUrl}` : 'Checkout updated.' })
+      onClose?.()
+    } catch (e) {
+      setErr(String(e?.message || e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const actionIcon = action.kind === 'view-pr' ? 'link-external' : action.kind.includes('pr') ? 'git-pull-request' : 'cloud-upload'
+  return jsxs('div', {
+    role: 'menu', 'aria-label': `Checkout actions for ${item?.repo || 'card'}`,
+    className: 'flex flex-col gap-0.5 rounded-xl border p-1.5 text-[11px]',
+    style: {
+      ...MONO_STYLE, ...ST_DEEP,
+      width: '100%', boxSizing: 'border-box', marginTop: 6,
+    },
+    onClick: e => e.stopPropagation(),
+    onContextMenu: e => { e.preventDefault(); e.stopPropagation() },
+    children: [
+      jsxs('div', { style: { padding: '4px 6px 8px', borderBottom: '1px solid var(--ui-stroke-secondary)' }, children: [
+        jsxs('div', { className: 'flex items-center gap-1.5 text-[11px] font-semibold', style: ST_TEXT, children: [
+          jsx(Codicon, { name: kindIcon, size: '0.875rem' }),
+          jsx('span', { className: 'min-w-0 flex-1 break-words', children: `${kindText} · ${item?.repo || ''}${item?.number ? ` #${item.number}` : ''}` }),
+        ] }),
+        resolvedPath
+          ? jsx('div', { className: 'mt-1 break-all text-[10px]', style: ST_MUTED, title: resolvedPath, children: resolvedPath })
+          : loading
+            ? jsx('div', { className: 'mt-1 text-[10px]', style: ST_FAINT, children: 'Checking local worktree…' })
+            : jsx('div', { className: 'mt-1 text-[10px]', style: ST_FAINT, children: 'No local worktree yet' }),
+        state?.branch ? jsx('div', { className: 'mt-0.5 break-all text-[10px]', style: ST_MUTED, children: `Branch: ${state.branch}` }) : null,
+      ] }),
+      loading ? jsx('div', { className: 'px-2 py-2 text-[10px]', style: ST_MUTED, children: 'Checking checkout…' }) : null,
+      query.isError ? jsxs('div', { className: 'flex flex-col gap-1 px-2 py-2', children: [
+        jsx('div', { className: 'break-words text-[10px] text-red-400', children: `Checkout check failed: ${errorText(query.error)}` }),
+        jsx(MenuRow, { icon: 'refresh', label: 'Retry', onClick: () => query.refetch() }),
+      ] }) : null,
+      (!loading && !query.isError && resolvedPath) ? [
+        jsx(MenuRow, {
+          icon: actionIcon,
+          label: busy ? 'Working…' : action.label,
+          hint: action.hint || (action.kind === 'unavailable' ? '' : undefined),
+          disabled: busy || action.kind === 'unavailable',
+          onClick: runAction,
+        }, 'git-action'),
+        state?.base ? jsxs('div', { className: 'flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px]', style: ST_MUTED, children: [
+          jsx(Codicon, { name: 'diff', size: '0.875rem' }),
+          jsx('span', { className: 'min-w-0 flex-1 break-words', children: `Changes vs ${state.base}` }),
+          jsx('span', { style: { color: '#a6e3a1' }, children: `+${Number(state.adds) || 0}` }),
+          jsx('span', { style: { color: '#f38ba8' }, children: `-${Number(state.dels) || 0}` }),
+        ] }, 'changes') : null,
+        jsx(MenuDivider, {}, 'div-1'),
+        jsx(MenuRow, { icon: 'folder-opened', label: 'Open in Files', onClick: reveal }, 'reveal'),
+        (pr?.url && action.kind !== 'view-pr') ? jsx(MenuRow, {
+          icon: 'link-external',
+          label: `Open PR${pr.number ? ` #${pr.number}` : ''}`,
+          onClick: () => openUrl(pr.url),
+        }, 'open-pr') : null,
+      ] : null,
+      (!loading && !query.isError && !resolvedPath) ? [
+        jsx(MenuRow, { icon: 'folder-opened', label: 'No local worktree', hint: 'start one first', disabled: true }, 'no-wt'),
+        externalUrlOk(item?.url) ? jsx(MenuRow, { icon: 'link-external', label: item?.kind === 'pr' ? 'Open PR on GitHub' : 'Open issue on GitHub', onClick: () => openUrl(item.url) }, 'open-item') : null,
+      ] : null,
+      (externalUrlOk(item?.url) && resolvedPath && !(pr?.url && pr.url === item.url) && action.kind !== 'view-pr') ? [
+        jsx(MenuDivider, {}, 'div-2'),
+        jsx(MenuRow, { icon: 'link-external', label: item?.kind === 'pr' ? 'Open PR on GitHub' : 'Open issue on GitHub', onClick: () => openUrl(item.url) }, 'open-item-2'),
+      ] : null,
+      err ? jsx('div', { className: 'mt-1 break-words rounded-lg px-2 py-1 text-[10px] text-red-400', style: { backgroundColor: 'var(--ui-bg-tertiary)' }, children: err }) : null,
+    ],
+  })
+}
+
 function TaskCard({ item, linked, knownWorktrees }) {
   const cardLive = useLiveRows()
   const [hov, setHov] = useState(false)
   const [opening, setOpening] = useState(false)
+  const openMenuKey = useValue($openCardMenu)
+  const menuOpen = openMenuKey === cardKey(item)
   const openingRef = useRef(false)
+  const checkoutPath = item.kind === 'worktree' ? (item.path || null) : resolveWorktreePathForItem(item, knownWorktrees)
+  const openMenuFromButton = e => {
+    e.preventDefault(); e.stopPropagation()
+    $openCardMenu.set(menuOpen ? null : cardKey(item))
+  }
+  const onCardContextMenu = e => {
+    e.preventDefault(); e.stopPropagation()
+    $openCardMenu.set(cardKey(item))
+  }
   const openTaskDetail = () => $selectedTask.set(item)
   const openWtSession = async e => {
     if (e) e.stopPropagation()
@@ -1957,7 +2392,7 @@ function TaskCard({ item, linked, knownWorktrees }) {
     }
   }
   const isWt = item.kind === 'worktree'
-  return jsxs('div', { className: 'group cursor-pointer rounded-2xl border border-(--ui-stroke-secondary) bg-(--ui-bg-elevated) p-3 hover:border-(--ui-accent)', style: { ...MONO_STYLE, ...ST_CARD, cursor: 'pointer', borderColor: hov ? 'var(--ui-accent)' : 'var(--ui-stroke-secondary)', filter: hov ? 'brightness(1.04)' : 'none' }, onClick: () => { if (isWt) void openWtSession(); else openTaskDetail(item) }, onMouseEnter: () => setHov(true), onMouseLeave: () => setHov(false), children: [
+  return jsxs('div', { className: 'group cursor-pointer rounded-2xl border border-(--ui-stroke-secondary) bg-(--ui-bg-elevated) p-3 hover:border-(--ui-accent)', style: { ...MONO_STYLE, ...ST_CARD, cursor: 'pointer', borderColor: hov ? 'var(--ui-accent)' : 'var(--ui-stroke-secondary)', filter: hov ? 'brightness(1.04)' : 'none' }, onClick: () => { $openCardMenu.set(null); if (isWt) void openWtSession(); else openTaskDetail(item) }, onMouseEnter: () => setHov(true), onMouseLeave: () => setHov(false), onContextMenu: onCardContextMenu, children: [
     jsxs('div', { className: 'flex flex-wrap items-stretch gap-3', children: [
       jsxs('div', { className: 'min-w-40 flex-1 basis-40', children: [
         jsxs('div', { className: 'flex flex-wrap items-center gap-1.5 text-[10px]', style: ST_MUTED, children: [
@@ -1994,9 +2429,14 @@ function TaskCard({ item, linked, knownWorktrees }) {
         item.kind === 'worktree'
           ? jsx(PBtn, { kind: 'primary', disabled: opening, onClick: openWtSession, children: opening ? 'Opening…' : 'Open session' })
           : jsx(StartWorktreeButton, { item, linkedSid: lookupLinked(linked, item)?.sid, knownWorktrees }),
+        jsx(PBtn, {
+          kind: 'secondary', className: 'self-end px-2 py-0.5', 'aria-label': 'Card actions', title: 'Card actions',
+          onClick: openMenuFromButton, children: '⋯',
+        }),
       ] }),
       
     ] }),
+    menuOpen ? jsx(CardContextMenu, { item, path: checkoutPath, onClose: () => $openCardMenu.set(null) }) : null,
   ] })
 }
 

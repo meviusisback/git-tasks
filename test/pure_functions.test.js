@@ -9,6 +9,7 @@ import {
   formatCheckoutCmd, formatViewCmd, formatStateCmd, formatWorktreeRemoveCmd, buildCommentCmd,
   mergeMethodOk, formatMergeCmd, externalUrlOk, sanitizeFilter, numOk, scratchPath, profileName, cloneTargetPath,  checkSummary, reviewLabel, formatApproveCmd, sessionPresence, sessionTitleRef, decodeHexDump, parseSkillNames, skillMatchesQuery, branchOk, formatFreeSeedMessage, worktreeToItems, attachWorktreeMtimes, cardKey, findWorktreeForItem, freeSessionMatches, findLiveForItem,  formatSkillInvoke, parseModelOptions, errorText, gwErrorText, apiIssueState, apiRowToItem, ghStateParam, formatAgentWorktreeMessage, formatAgentFreeMessage, sanitizeSkillName, assertSkillUsable, neutralizeUntrusted, itemKey, lookupSid, storeSid, lookupLinked, isShellDead, withApiFallback, prRowToItem, collectSessionIds, rawTopKeys, createSessionTolerant,
   readChunksConcurrently, pickLocalClone, parseCloneScanOutput, buildWorktreeCommand, createWorktree, parseWorktreeList, findWorktree,
+  resolveWorktreePathForItem, gitBaseCandidates, buildGitStateCommand, parseGitState, gitFlowForState, gitCommitTitle, gitPrBody, buildGitFlowCommands,
   STORAGE_KEY_REPOS, STORAGE_KEY_CLONE_ROOTS,
 } from '../desktop/plugin.js'
 
@@ -638,4 +639,102 @@ test('prRowToItem maps a gh row', () => {
   assert.equal(it.kind, 'pr')
   assert.equal(it.repo, 'o/r')
   assert.equal(it.state, 'OPEN')
+})
+
+test('agent worktree messages distinguish issue and PR', () => {
+  const issue = formatAgentWorktreeMessage({ kind: 'issue', repo: 'o/r', number: 3, title: 'Fix' }, { roots: [] })
+  assert.match(issue, /^Work on this GitHub issue:/)
+  assert.ok(!issue.includes('GitHub PR'))
+  assert.match(issue, /verify the issue/)
+  const pr = formatAgentWorktreeMessage({ kind: 'pr', repo: 'o/r', number: 7, title: 'Fix' }, { roots: [] })
+  assert.match(pr, /^Work on this GitHub pull request:/)
+  assert.match(pr, /verify the pull request/)
+})
+
+test('resolveWorktreePathForItem maps tasks to their repo worktree', () => {
+  const wts = [
+    { repo: 'a/one', branch: 'issue/42-login', path: '/r/a' },
+    { repo: 'b/two', branch: 'issue/42-login', path: '/r/b' },
+    { repo: 'a/one', branch: 'pr/7-fix', path: '/r/a-pr' },
+  ]
+  assert.equal(resolveWorktreePathForItem({ kind: 'issue', repo: 'a/one', number: 42, title: 'Login' }, wts), '/r/a')
+  assert.equal(resolveWorktreePathForItem({ kind: 'pr', repo: 'a/one', number: 7, title: 'Fix', headRefName: 'feat/x', isCrossRepository: false }, wts), '/r/a-pr')
+  assert.equal(resolveWorktreePathForItem({ kind: 'issue', repo: 'a/one', number: 99, title: 'Missing' }, wts), null)
+  assert.equal(resolveWorktreePathForItem({ kind: 'worktree', path: '/w' }, []), '/w')
+})
+
+test('gitBaseCandidates prefers PR base then common defaults and skips junk refs', () => {
+  assert.deepEqual(gitBaseCandidates({ baseRefName: 'release/1' }), ['origin/release/1', 'release/1', 'origin/main', 'origin/master', 'main', 'master'])
+  assert.deepEqual(gitBaseCandidates({ baseRefName: '--evil' }), ['origin/main', 'origin/master', 'main', 'master'])
+  assert.deepEqual(gitBaseCandidates({ baseRefName: 'x..y' }), ['origin/main', 'origin/master', 'main', 'master'])
+})
+
+test('buildGitStateCommand validates path and quotes shell input', () => {
+  assert.throws(() => buildGitStateCommand('', []), /invalid checkout path/)
+  assert.throws(() => buildGitStateCommand('/tmp/a\nb', []), /invalid checkout path/)
+  const path = "/tmp/it's; $(touch x)"
+  const cmd = buildGitStateCommand(path, ['origin/main', 'bad;rm', '-x', '../etc'])
+  assert.ok(cmd.includes(`d=${sq(path)}`))
+  assert.ok(!cmd.includes('bad;rm'))
+  assert.ok(!cmd.includes('../etc'))
+  assert.match(cmd, /git -C "\$d" status --porcelain/)
+  assert.match(cmd, /--numstat/)
+  assert.ok(!/rm -rf/.test(cmd))
+})
+
+test('parseGitState reads checkout, branch, dirtiness, upstream and diff stats', () => {
+  const st = parseGitState('exists=1\ngit=1\nbranch=issue/42-login\ndirty=1\nupstream=origin/issue/42-login\nahead=2\nbehind=1\nbase=origin/main\nadds=5\ndels=3\n')
+  assert.equal(st.exists, true)
+  assert.equal(st.isGit, true)
+  assert.equal(st.branch, 'issue/42-login')
+  assert.equal(st.dirty, true)
+  assert.equal(st.upstream, 'origin/issue/42-login')
+  assert.equal(st.ahead, 2)
+  assert.equal(st.behind, 1)
+  assert.equal(st.base, 'origin/main')
+  assert.equal(st.adds, 5)
+  assert.equal(st.dels, 3)
+  assert.equal(st.detached, false)
+  assert.equal(parseGitState('exists=0\ngit=0\n').exists, false)
+  assert.equal(parseGitState('exists=1\ngit=1\n').detached, true)
+  assert.equal(parseGitState('').ahead, 0)
+})
+
+test('gitFlowForState chooses the next git action dynamically', () => {
+  const base = { exists: true, isGit: true, branch: 'issue/1-x', dirty: false, upstream: 'origin/issue/1-x', ahead: 0, behind: 0, base: 'origin/main', adds: 0, dels: 0 }
+  assert.equal(gitFlowForState({ ...base, dirty: true }).label, 'Commit, push & PR')
+  assert.equal(gitFlowForState({ ...base, dirty: true }, { pr: { number: 3 } }).label, 'Commit & push')
+  assert.equal(gitFlowForState({ ...base, ahead: 1 }).label, 'Push & create PR')
+  assert.equal(gitFlowForState({ ...base, ahead: 1 }, { pr: { number: 3 } }).label, 'Push')
+  assert.equal(gitFlowForState(base, { pr: { number: 3, url: 'https://github.com/a/b/pull/3' } }).kind, 'view-pr')
+  assert.equal(gitFlowForState({ ...base, upstream: '' }).kind, 'push-pr')
+  assert.equal(gitFlowForState(base).kind, 'create-pr')
+  assert.equal(gitFlowForState({ ...base, upstream: '' }, { canPr: false }).kind, 'push')
+  assert.equal(gitFlowForState(base, { canPr: false }).kind, 'unavailable')
+  assert.equal(gitFlowForState({ ...base, dirty: true }, { canPr: false }).label, 'Commit & push')
+  assert.equal(gitFlowForState({ ...base, exists: false }).kind, 'unavailable')
+  assert.equal(gitFlowForState({ ...base, isGit: false }).kind, 'unavailable')
+  assert.equal(gitFlowForState({ ...base, branch: '' }).kind, 'unavailable')
+})
+
+test('commit title and PR body are kind-aware and sanitized', () => {
+  assert.equal(gitCommitTitle({ title: 'Fix\nlogin  now' }), 'Fix login now')
+  assert.equal(gitCommitTitle({}, 'feat/login_form'), 'feat login form')
+  assert.equal(gitPrBody({ kind: 'issue', number: 42 }), 'Closes #42')
+  assert.equal(gitPrBody({ kind: 'pr', number: 7 }), 'Follow-up to #7')
+  assert.equal(gitPrBody({ kind: 'worktree' }, 'feat/x'), 'Branch: feat/x')
+})
+
+test('buildGitFlowCommands builds commit/push/PR steps with safe quoting', () => {
+  const state = { exists: true, isGit: true, branch: 'issue/42-fix', dirty: true, upstream: 'origin/issue/42-fix', ahead: 0, behind: 0, base: 'origin/main', adds: 1, dels: 0 }
+  const item = { kind: 'issue', repo: 'a/b', number: 42, title: "Fix it's" }
+  const action = gitFlowForState(state)
+  const cmds = buildGitFlowCommands({ item, path: "/w it's", branch: state.branch, state, action })
+  assert.deepEqual(cmds.map(c => c.key), ['commit', 'push', 'pr'])
+  assert.equal(cmds[0].cmd, "git -C '/w it'\\''s' add -A && git -C '/w it'\\''s' commit -m 'Fix it'\\''s'")
+  assert.match(cmds[1].cmd, /^git -C .* push -u origin 'issue\/42-fix'$/)
+  assert.match(cmds[2].cmd, /gh pr create --repo 'a\/b' --head 'issue\/42-fix' --base 'main' --title 'Fix it'\\''s' --body 'Closes #42'$/)
+  assert.deepEqual(buildGitFlowCommands({ item, path: '/w', branch: state.branch, state, action: gitFlowForState(state, { pr: { number: 3 } }) }).map(c => c.key), ['commit', 'push'])
+  assert.throws(() => buildGitFlowCommands({ item: { repo: 'bad' }, path: '/w', branch: 'b', state, action: { steps: ['pr'] } }), /invalid repo/)
+  assert.throws(() => buildGitFlowCommands({ item, path: '/w', branch: '-x', state, action: { steps: ['push'] } }), /invalid branch/)
 })

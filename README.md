@@ -22,7 +22,8 @@ The loop is always the same: **read** the queue, **decide** what matters, **dele
 
 - **One list for every repo.** Pick which repositories to follow (up to 50); filter by Open / All / Closed and by PRs / Issues. Lists refresh automatically.
 - **Orca-style detail.** Click a card to see sections (meta, body, comments, labels, checks, merge) with readable, wrapping text.
-- **Start a worktree.** One button creates a git worktree under your local clone and opens a **new Hermes session already working in it**, with the issue/PR in context. If the worktree already exists, the button becomes "Go to worktree".
+- **Start a worktree.** One button creates a git worktree under your local clone and opens a **new Hermes session already working in it**, with the issue/PR in context. Issue cards start issue branches; PR cards start PR worktrees with the PR branch as a base option, and the button labels and agent seed make the kind explicit. If the worktree already exists, the button becomes "Go to PR worktree" or "Go to issue worktree".
+- **Card context menu.** Right-click any task or worktree card (or click `⋯`) for checkout actions: the git action adapts to the branch (`Commit, push & PR`, `Commit & push`, `Push`, `Push & create PR`, `Create PR`, or `View PR`), shows changes vs the base branch, opens the checkout in Files, and links to GitHub.
 - **Choose your bot.** Before creating, you pick which profile/bot opens the session and which branch to start from (default branch, `origin/main`, or the PR's branch).
 - **Missing clone?** If the repo isn't on disk, the plugin offers to `gh repo clone` it into one of your folders and keeps going.
 - **Review actions.** Approve PRs, close/reopen issues and PRs, merge (merge / squash / rebase with confirm), comment — all without leaving Hermes.
