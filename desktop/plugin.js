@@ -23,7 +23,7 @@ export const STORAGE_KEY_WORKTREE_SESSIONS = 'worktreeSessions'
 export const STORAGE_KEY_CLONE_ROOTS = 'cloneRoots'
 export const STORAGE_KEY_SOURCE = 'dataSource'
 export const DEFAULT_CLONE_ROOTS = ['~/repo', '~/repos', '~/src', '~/orca', '~/dev', '~/projects']
-export const BUILD_TAG = 'parchment-20261017-v7'
+export const BUILD_TAG = 'parchment-20261017-v8'
 if (typeof console !== 'undefined') console.log('[git-tasks] build ' + BUILD_TAG)
 
 export const MONO_STYLE = { fontFamily: '\u0027JetBrainsMono Nerd Font\u0027, ui-monospace, SFMono-Regular, Menlo, monospace' }
@@ -1001,7 +1001,20 @@ async function resolveShellSessionId(force = false) {
   }
 }
 
+// shell.exec gira sulla "serial lane" del socket del gateway: le richieste vengono servite
+// una dopo l'altra e il deadline di 30s di ognuna parte quando viene inviata. Con N repo in
+// parallelo (fetchRepoItemsGh, fetchWorktrees) l'ultima scade sempre: "request timed out
+// after 30s: shell.exec" -> "N repo(s) failed to load". Una chiamata alla volta tiene
+// ognuna dentro il proprio budget; il tempo totale non cambia (il gateway serializza gia').
+let shQueue = Promise.resolve()
+
 async function sh(cmd) {
+  const run = shQueue.then(() => shOne(cmd), () => shOne(cmd))
+  shQueue = run.then(() => {}, () => {})
+  return run
+}
+
+async function shOne(cmd) {
   let sid = await resolveShellSessionId()
   let r
   try {
