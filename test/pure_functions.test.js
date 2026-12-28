@@ -10,6 +10,7 @@ import {
   mergeMethodOk, formatMergeCmd, externalUrlOk, sanitizeFilter, numOk, scratchPath, profileName, cloneTargetPath,  checkSummary, reviewLabel, formatApproveCmd, sessionPresence, sessionTitleRef, decodeHexDump, parseSkillNames, skillMatchesQuery, branchOk, formatFreeSeedMessage, worktreeToItems, attachWorktreeMtimes, cardKey, findWorktreeForItem, freeSessionMatches, findLiveForItem,  formatSkillInvoke, parseModelOptions, errorText, gwErrorText, apiIssueState, apiRowToItem, ghStateParam, formatAgentWorktreeMessage, formatAgentFreeMessage, sanitizeSkillName, assertSkillUsable, neutralizeUntrusted, itemKey, lookupSid, storeSid, lookupLinked, isShellDead, withApiFallback, prRowToItem, collectSessionIds, rawTopKeys, createSessionTolerant,
   readChunksConcurrently, pickLocalClone, parseCloneScanOutput, buildWorktreeCommand, createWorktree, parseWorktreeList, findWorktree,
   resolveWorktreePathForItem, gitBaseCandidates, buildGitStateCommand, parseGitState, gitFlowForState, gitCommitTitle, gitPrBody, buildGitFlowCommands,
+  buildCheckoutIdentityCommand, parseCheckoutIdentity, checkoutIdentityOk, loadSourceSettings,
   STORAGE_KEY_REPOS, STORAGE_KEY_CLONE_ROOTS,
 } from '../desktop/plugin.js'
 
@@ -737,4 +738,31 @@ test('buildGitFlowCommands builds commit/push/PR steps with safe quoting', () =>
   assert.deepEqual(buildGitFlowCommands({ item, path: '/w', branch: state.branch, state, action: gitFlowForState(state, { pr: { number: 3 } }) }).map(c => c.key), ['commit', 'push'])
   assert.throws(() => buildGitFlowCommands({ item: { repo: 'bad' }, path: '/w', branch: 'b', state, action: { steps: ['pr'] } }), /invalid repo/)
   assert.throws(() => buildGitFlowCommands({ item, path: '/w', branch: '-x', state, action: { steps: ['push'] } }), /invalid branch/)
+})
+
+test('resolveWorktreePathForItem never falls back to another repository', () => {
+  const wts = [{ repo: 'b/two', branch: 'issue/42-login', path: '/r/b' }]
+  assert.equal(resolveWorktreePathForItem({ kind: 'issue', repo: 'a/one', number: 42, title: 'Login' }, wts), null)
+})
+
+test('checkout identity (remote + branch) is parsed and required before writes', () => {
+  assert.throws(() => buildCheckoutIdentityCommand(''), /invalid checkout path/)
+  const cmd = buildCheckoutIdentityCommand("/w it's")
+  assert.ok(cmd.includes("d='/w it'\\''s'"))
+  assert.ok(!/echo "remote=\$\(/.test(cmd), 'command substitutions are not nested inside double quotes')
+  const id = parseCheckoutIdentity('remote=https://github.com/a/b.git\nbranch=issue/42-fix\n')
+  assert.deepEqual(id, { remote: 'https://github.com/a/b.git', branch: 'issue/42-fix' })
+  assert.equal(checkoutIdentityOk(id, { repo: 'a/b' }, 'issue/42-fix'), true)
+  assert.equal(checkoutIdentityOk(id, { repo: 'a/b' }, 'main'), false)
+  assert.equal(checkoutIdentityOk(id, { repo: 'c/d' }, 'issue/42-fix'), false)
+  assert.equal(checkoutIdentityOk({ remote: '', branch: '' }, { repo: 'a/b' }, 'x'), false)
+})
+
+test('withApiFallback keeps a forced gh CLI data source (no API fallback)', async () => {
+  loadSourceSettings({ storage: { get: () => ({ mode: 'gh', token: 'tok' }) } })
+  try {
+    await assert.rejects(() => withApiFallback(() => { throw new Error('shell.exec: nope') }, () => 'api'), /shell.exec/)
+  } finally {
+    loadSourceSettings({ storage: { get: () => ({ mode: 'auto', token: '' }) } })
+  }
 })

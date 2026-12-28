@@ -418,21 +418,15 @@ export function collectSessionIds(raw) {
   return ids
 }
 
-// Il profilo scelto potrebbe non esistere sul gateway (es. 'default'): se rifiuta, riprova senza.
+// Il profilo scelto si rispetta: niente retry silenzioso senza `profile`.
 export async function createSessionTolerant(params) {
-  try {
-    return await gw('session.create', params)
-  } catch (e) {
-    if (params.profile && String(e?.message || e).includes('invalid_params')) {
-      const { profile, ...rest } = params
-      return await gw('session.create', rest)
-    }
-    throw e
-  }
+  return await gw('session.create', params)
 }
 
 // Il gateway canonico non accetta piu `messages` in session.create: prima si crea,
-// poi si invia il testo con prompt.submit.
+// poi si invia il testo con prompt.submit. Una sola volta: prompt.submit e' una
+// scrittura, e dopo un fallimento incerto non si ripete (verrebbe duplicata o
+// persa a seconda di cosa e' arrivato al gateway).
 export async function submitSeedText(raw, message, profile) {
   const text = String(message || '')
   if (!text) return
@@ -445,11 +439,6 @@ export async function submitSeedText(raw, message, profile) {
       return
     } catch (e) { lastErr = e }
   }
-  await new Promise(r => setTimeout(r, 1500))
-  try {
-    await host.request('prompt.submit', { session_id: ids[0], text, ...(profile ? { profile } : {}) })
-    return
-  } catch (e) { lastErr = e }
   throw new Error(`seed message not accepted: ${errorText(lastErr)}`)
 }
 
@@ -713,14 +702,15 @@ export function findWorktree(entries, branch) {
 }
 
 // Trova il checkout locale di una card: i worktree hanno già il path, i task
-// lo risolvono dalla lista worktree del repo (o dall'intera lista come fallback).
+// lo risolvono dalla lista worktree del repo. Nessun fallback fuori dal repo:
+// una card non deve mai risolvere al checkout di un altro repository.
 export function resolveWorktreePathForItem(item, worktrees) {
   if (!item) return null
   if (item.kind === 'worktree') return item.path || null
   const all = Array.isArray(worktrees) ? worktrees : []
   const scoped = all.filter(w => w && w.repo === item.repo)
-  const pool = scoped.length ? scoped : all
-  return findWorktreeForItem(pool, item)
+  if (!scoped.length) return null
+  return findWorktreeForItem(scoped, item)
 }
 
 // Fallback dal vivo per il menu: se la query worktrees è stale/vuota, interroga
@@ -807,6 +797,45 @@ export function parseGitState(stdout) {
   }
   out.detached = out.isGit && !out.branch
   return out
+}
+
+// Identita' del checkout per le scritture: remoto origin e branch corrente.
+// Le scritture (commit, push, PR) partono solo dopo aver verificato che il path
+// sia davvero una copia del repo della card e sia sul branch atteso.
+export function buildCheckoutIdentityCommand(path) {
+  if (!checkoutPathOk(path)) throw new Error('invalid checkout path')
+  return [
+    `d=${sq(path)}`,
+    'r=$(git -C "$d" remote get-url origin 2>/dev/null || true); echo "remote=$r"',
+    'b=$(git -C "$d" symbolic-ref --short -q HEAD 2>/dev/null || true); echo "branch=$b"',
+  ].join('; ')
+}
+
+export function parseCheckoutIdentity(stdout) {
+  const out = { remote: '', branch: '' }
+  for (const line of String(stdout || '').split('\n')) {
+    const i = line.indexOf('=')
+    if (i <= 0) continue
+    const key = line.slice(0, i)
+    const value = line.slice(i + 1).trim()
+    if (key === 'remote' || key === 'branch') out[key] = value
+  }
+  return out
+}
+
+export function checkoutIdentityOk(id, item, branch) {
+  const want = String(item?.repo || '').toLowerCase()
+  const got = String(remoteToRepo(id?.remote || '') || '').toLowerCase()
+  return !!want && got === want && !!branch && id?.branch === branch
+}
+
+export async function assertCheckoutIdentity(path, item, branch) {
+  const id = parseCheckoutIdentity(await sh(buildCheckoutIdentityCommand(path)))
+  if (!checkoutIdentityOk(id, item, branch)) {
+    const where = id.remote ? (remoteToRepo(id.remote) || id.remote) : 'not a git checkout'
+    throw new Error(`Refusing to write: ${path} is ${where} on ${id.branch || 'detached HEAD'}, expected ${item?.repo} on ${branch || '?'}.`)
+  }
+  return id
 }
 
 export function gitCommitTitle(item, branch = '') {
@@ -1599,7 +1628,9 @@ export async function withApiFallback(fnGh, fnApi) {
   try {
     return await fnGh()
   } catch (e) {
-    if (isShellDead(e) && apiToken()) {
+    // Data source forzato su "gh CLI only": il fallback all'API non e' permesso.
+    const mode = ($dataSource.get() || {}).mode || 'auto'
+    if (mode !== 'gh' && isShellDead(e) && apiToken()) {
       resetShellProbe()
       noteApiFallback()
       return await fnApi()
@@ -1974,13 +2005,13 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
           delete map[itemRef(item)]
           persist()
           host.notify?.({ kind: 'info', message: 'Saved session is gone — starting a fresh one.' })
-          await startWorktreeSession(item, existingPath)
+          await startWorktreeSession(item, existingPath, profile || null, skillName, modelSel?.model || '', modelSel?.provider || '')
           creatingRef.current = false
           setBusy(false)
           return
         }
       } else {
-        await startWorktreeSession(item, existingPath)
+        await startWorktreeSession(item, existingPath, profile || null, skillName, modelSel?.model || '', modelSel?.provider || '')
       }
     } catch (error) {
       fail(error)
@@ -2009,7 +2040,7 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
     }
     try {
       const clones = await discoverLocalClones()
-      const root = manualPath ? expandRoot(manualPath) : pickLocalClone(clones, item.repo)
+      const root = cloneRoot || pickLocalClone(clones, item.repo)
       if (!root) throw new Error('Clone not found. Use the clone option below.')
       const branch = deriveBranchName(item)
       const slug = branch.replace(/\//g, '-')
@@ -2262,6 +2293,7 @@ function CardContextMenu({ item, path, onClose }) {
     if (action.kind === 'view-pr') { await openUrl(action.url || pr?.url); return }
     setBusy(true); setErr('')
     try {
+      await assertCheckoutIdentity(resolvedPath, item, state.branch)
       const cmds = buildGitFlowCommands({ item, path: resolvedPath, branch: state.branch, state, action })
       let prUrl = ''
       for (const step of cmds) {

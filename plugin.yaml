@@ -1,11 +1,11 @@
 name: git-tasks
-version: "0.2.0"
+version: "0.2.1"
 description: Multi-repo issues & PRs in an Orca-style Tasks view for Hermes Desktop. Data via the connected gh CLI, or a GitHub token through the GitHub API as fallback.
 manifest_version: 1
 requires_hermes: ">=0.21.1"
 author: Alberto
 license: MIT
-capabilities: [shell.exec, session.create, session.active_list, profiles.list, openSession, storage, os.openExternal]
+capabilities: [shell.exec, session.create, session.active_list, profiles.list, openSession, prompt.submit, storage, os.openExternal, os.revealPath]
 kind: standalone
 requires_env: []
 python_dependencies: []
