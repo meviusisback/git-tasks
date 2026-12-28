@@ -61,8 +61,7 @@ export function recordedWorktreeBranch(path, card = '') {
   if (!path) return ''
   try {
     const rec = (pluginCtx?.storage.get(STORAGE_KEY_WORKTREE_BRANCHES, {}) || {})[String(path)]
-    if (!rec) return ''
-    if (typeof rec === 'string') return rec   // formato vecchio: solo il branch
+    if (!rec || typeof rec !== 'object') return ''
     if (!card || String(rec.card || '') !== String(card)) return ''
     return String(rec.branch || '')
   } catch { return '' }
@@ -1131,9 +1130,10 @@ async function sh(cmd) {
 
 async function shOne(cmd) {
   let sid = await resolveShellSessionId()
+  if (!sid) throw new Error('no active session for shell.exec')
   let r
   try {
-    r = await gw('shell.exec', sid ? { command: cmd, session_id: sid } : { command: cmd })
+    r = await gw('shell.exec', { command: cmd, session_id: sid })
   } catch (e) {
     if (sid && !hostShellSessionId()) {
       const alt = await resolveShellSessionId(true)

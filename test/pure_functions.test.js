@@ -10,7 +10,7 @@ import {
   mergeMethodOk, formatMergeCmd, externalUrlOk, sanitizeFilter, numOk, scratchPath, profileName, cloneTargetPath,  checkSummary, reviewLabel, formatApproveCmd, sessionPresence, sessionTitleRef, decodeHexDump, parseSkillNames, skillMatchesQuery, branchOk, formatFreeSeedMessage, worktreeToItems, attachWorktreeMtimes, cardKey, findWorktreeForItem, freeSessionMatches, findLiveForItem,  formatSkillInvoke, parseModelOptions, errorText, gwErrorText, apiIssueState, apiRowToItem, ghStateParam, formatAgentWorktreeMessage, formatAgentFreeMessage, sanitizeSkillName, assertSkillUsable, neutralizeUntrusted, itemKey, lookupSid, storeSid, lookupLinked, isShellDead, withApiFallback, prRowToItem, collectSessionIds, rawTopKeys, createSessionTolerant,
   readChunksConcurrently, pickLocalClone, parseCloneScanOutput, buildWorktreeCommand, createWorktree, parseWorktreeList, findWorktree,
   resolveWorktreePathForItem, gitBaseCandidates, buildGitStateCommand, parseGitState, gitFlowForState, gitCommitTitle, gitPrBody, buildGitFlowCommands,
-  buildCheckoutIdentityCommand, parseCheckoutIdentity, checkoutIdentityOk, expectedBranchesForItem, remoteMatchesRepo, runMerge, runApprove, resetShellProbe, resetShellSessionCache, loadSourceSettings,
+  buildCheckoutIdentityCommand, parseCheckoutIdentity, checkoutIdentityOk, expectedBranchesForItem, remoteMatchesRepo, runMerge, runApprove, shellAvailable, resetShellProbe, resetShellSessionCache, loadSourceSettings,
   STORAGE_KEY_REPOS, STORAGE_KEY_CLONE_ROOTS,
 } from '../desktop/plugin.js'
 
@@ -847,5 +847,24 @@ test('a write with no active chat is refused before sending anything', async () 
   } finally {
     sdk.host.request = orig
     loadSourceSettings({ storage: { get: () => ({ mode: 'auto', token: '' }) } })
+  }
+})
+
+test('reads do not send shell.exec without a session id either', async () => {
+  const sdk = await import('@hermes/plugin-sdk')
+  const orig = sdk.host.request
+  const calls = []
+  sdk.host.request = async (method) => {
+    calls.push(method)
+    if (method === 'session.active_list') return { sessions: [] }
+    return {}
+  }
+  resetShellSessionCache(); resetShellProbe()
+  try {
+    assert.equal(await shellAvailable(), false)
+    assert.ok(!calls.includes('shell.exec'))
+  } finally {
+    sdk.host.request = orig
+    resetShellProbe(); resetShellSessionCache()
   }
 })
