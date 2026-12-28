@@ -752,7 +752,7 @@ test('checkout identity (remote + branch) is parsed and required before writes',
   assert.ok(!/echo "remote=\$\(/.test(cmd), 'command substitutions are not nested inside double quotes')
   const id = parseCheckoutIdentity('remote=https://github.com/a/b.git\nbranch=issue/42-fix\n')
   assert.deepEqual(id, { remote: 'https://github.com/a/b.git', branch: 'issue/42-fix' })
-  assert.equal(checkoutIdentityOk(id, { repo: 'a/b' }, 'issue/42-fix'), true)
+  assert.equal(checkoutIdentityOk(id, { repo: 'a/b' }, 'issue/42-fix', 'issue/42-fix'), true)
   assert.equal(checkoutIdentityOk(id, { repo: 'a/b' }, 'main'), false)
   assert.equal(checkoutIdentityOk(id, { repo: 'c/d' }, 'issue/42-fix'), false)
   assert.equal(checkoutIdentityOk({ remote: '', branch: '' }, { repo: 'a/b' }, 'x'), false)
@@ -783,7 +783,9 @@ test('checkout identity requires the exact branch and tolerates folder-named wor
   const pr = { kind: 'pr', repo: 'a/b', number: 7, title: 'Fix', headRefName: 'feat/x', isCrossRepository: false }
   assert.deepEqual(expectedBranchesForItem(pr), ['feat/x', 'pr/7-fix'])
   // card worktree con repo = cartella: nessun confronto col remote
-  assert.equal(checkoutIdentityOk({ remote: 'git@gitlab.com:me/git-tasks.git', branch: 'wt-x' }, { repo: 'git-tasks' }, 'wt-x'), true)
+  assert.equal(checkoutIdentityOk({ remote: 'git@gitlab.com:me/git-tasks.git', branch: 'wt-x' }, { repo: 'git-tasks' }, 'wt-x', 'wt-x'), true)
+  // fail-closed: senza branch attesi non si accetta niente
+  assert.equal(checkoutIdentityOk(id, issue, 'issue/42-login', ''), false)
 })
 
 test('remoteMatchesRepo normalises trailing slashes and ssh ports', () => {
@@ -867,4 +869,12 @@ test('reads do not send shell.exec without a session id either', async () => {
     sdk.host.request = orig
     resetShellProbe(); resetShellSessionCache()
   }
+})
+
+test('buildListScript asks closed issues when the PR state is merged; suffixed slugs need a record', () => {
+  const s = buildListScript(['a/b'], { state: 'merged', limit: 5 })
+  assert.ok(s.includes("gh issue list --repo 'a/b' --state closed"))
+  assert.ok(s.includes("gh pr list --repo 'a/b' --state merged"))
+  const issue = { kind: 'issue', repo: 'a/b', number: 42, title: 'Login fix' }
+  assert.equal(findWorktreeForItem([{ branch: 'issue/42-login-fix-review', path: '/r/w' }], issue), null)
 })

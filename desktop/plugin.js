@@ -57,14 +57,18 @@ export function rememberWorktreeBranch(path, branch, card = '') {
     pluginCtx?.storage.set(STORAGE_KEY_WORKTREE_BRANCHES, map)
   } catch {}
 }
-export function recordedWorktreeBranch(path, card = '') {
-  if (!path) return ''
+export function worktreeRecord(path) {
+  if (!path) return null
   try {
     const rec = (pluginCtx?.storage.get(STORAGE_KEY_WORKTREE_BRANCHES, {}) || {})[String(path)]
-    if (!rec || typeof rec !== 'object') return ''
-    if (!card || String(rec.card || '') !== String(card)) return ''
-    return String(rec.branch || '')
-  } catch { return '' }
+    return rec && typeof rec === 'object' ? rec : null
+  } catch { return null }
+}
+export function recordedWorktreeBranch(path, card = '') {
+  const rec = worktreeRecord(path)
+  if (!rec || !card) return ''
+  if (String(rec.card || '').toLowerCase() !== String(card).toLowerCase()) return ''
+  return String(rec.branch || '')
 }
 export const DEFAULT_CLONE_ROOTS = ['~/repo', '~/repos', '~/src', '~/orca', '~/dev', '~/projects']
 export const BUILD_TAG = 'parchment-20261017-v8'
@@ -187,6 +191,8 @@ export function buildCloneScanCommand(roots, home) {
 
 export function buildListScript(repos, opts = {}) {
   const state = opts.state === 'all' || opts.state === 'closed' || opts.state === 'merged' ? opts.state : 'open'
+  // gh issue list non conosce 'merged': per lo stato fuso si chiedono le issue chiuse.
+  const issueState = state === 'merged' ? 'closed' : state
   const limit = Number.isSafeInteger(opts.limit) && opts.limit > 0 ? opts.limit : 30
   const PR_FIELDS = 'number,title,state,isDraft,author,createdAt,updatedAt,labels,url,reviewDecision,statusCheckRollup,headRefName,baseRefName,isCrossRepository'
   const ISSUE_FIELDS = 'number,title,state,author,createdAt,updatedAt,labels,url'
@@ -195,7 +201,7 @@ export function buildListScript(repos, opts = {}) {
     parts.push(`printf "@@R ${r} pr\\n"`)
     parts.push(`gh pr list --repo ${sq(r)} --state ${state} --limit ${limit} --json ${PR_FIELDS} 2>/dev/null || printf '[]\\n'`)
     parts.push(`printf "@@R ${r} issue\\n"`)
-    parts.push(`gh issue list --repo ${sq(r)} --state ${state} --limit ${limit} --json ${ISSUE_FIELDS} 2>/dev/null || printf '[]\\n'`)
+    parts.push(`gh issue list --repo ${sq(r)} --state ${issueState} --limit ${limit} --json ${ISSUE_FIELDS} 2>/dev/null || printf '[]\\n'`)
   }
   return parts.join('; ')
 }
@@ -750,10 +756,13 @@ export function findWorktreeForItem(entries, item) {
     const derivedExact = list.find(e => e.branch === derived)
     if (derivedExact) return derivedExact.path
   }
-  // Il suffisso si accetta solo sullo slug derivato dalla card (collisione creata
-  // dal plugin): l'head di una PR deve combaciare esatto, altrimenti feat/x-2
-  // finirebbe sulla card di feat/x.
-  const suffixed = list.find(e => String(e.branch || '').startsWith(derived + '-'))
+  // Il suffisso si accetta solo sullo slug derivato dalla card e solo quando il
+  // worktree e' stato registrato proprio per questa card (createWorktree):
+  // l'head di una PR deve combaciare esatto, e un worktree nato per altri no.
+  const card = itemKey(item)
+  const suffixed = list.find(e =>
+    String(e.branch || '').startsWith(derived + '-') &&
+    recordedWorktreeBranch(e.path, card) === e.branch)
   return suffixed ? suffixed.path : null
 }
 
@@ -905,8 +914,9 @@ export function expectedBranchesForItem(item, recorded = '') {
 
 export function checkoutIdentityOk(id, item, branch, expected = '') {
   if (!branch || id?.branch !== branch) return false
+  // Fail-closed: senza un elenco di branch attesi non si accetta niente.
   const exp = (Array.isArray(expected) ? expected : [expected]).map(x => String(x || '').trim()).filter(Boolean)
-  if (exp.length && !exp.includes(id.branch)) return false
+  if (!exp.length || !exp.includes(id.branch)) return false
   // Il remoto si confronta con item.repo solo quando la card porta uno slug
   // owner/repo: le card worktree nate da un clone senza origin github hanno
   // il nome della cartella come repo.
@@ -916,9 +926,11 @@ export function checkoutIdentityOk(id, item, branch, expected = '') {
 
 export async function assertCheckoutIdentity(path, item, branch, expected = '') {
   const id = parseCheckoutIdentity(await sh(buildCheckoutIdentityCommand(path)))
-  if (!checkoutIdentityOk(id, item, branch, expected)) {
+  const exp = (Array.isArray(expected) ? expected : [expected]).map(x => String(x || '').trim()).filter(Boolean)
+  const list = exp.length ? exp : [String(branch || '').trim()].filter(Boolean)
+  if (!checkoutIdentityOk(id, item, branch, list)) {
     const where = id.remote ? (remoteToRepo(id.remote) || id.remote) : 'not a git checkout'
-    throw new Error(`Refusing to write: ${path} is ${where} on ${id.branch || 'detached HEAD'}, expected ${item?.repo} on ${expected || branch || '?'}.`)
+    throw new Error(`Refusing to write: ${path} is ${where} on ${id.branch || 'detached HEAD'}, expected ${item?.repo} on ${list.join(', ') || branch || '?'}.`)
   }
   return id
 }
@@ -1009,7 +1021,11 @@ export async function fetchCheckoutState(path, item) {
 async function listWorktrees(repoRoot) {
   try {
     const out = await sh(`git -C ${sq(repoRoot)} worktree list --porcelain`)
-    return parseWorktreeList(out)
+    // `git worktree list` elenca per primo il checkout principale: non e' un
+    // worktree e non deve mai risolvere per una card (sarebbe il working tree
+    // dell'utente).
+    const norm = s => String(s || '').replace(/\/+$/, '')
+    return parseWorktreeList(out).filter(w => norm(w.path) !== norm(repoRoot))
   } catch { return [] }
 }
 
@@ -1420,7 +1436,7 @@ export async function listUserRepos(limit = 30) {
 }
 
 export async function listUserReposGh(limit = 30) {
-  const rows = await ghJson(`${GH} repo list --limit ${Number(limit)} --json nameWithOwner`)
+  const rows = await ghJson(`${GH} repo list --limit ${Number(limit)} --json nameWithOwner,isPrivate,updatedAt`)
   return (Array.isArray(rows) ? rows : []).map(r => ({ repo: r.nameWithOwner, private: !!r.isPrivate, updatedAt: r.updatedAt || '' }))
 }
 
@@ -1439,15 +1455,21 @@ export async function postCommentGh(item, text) {
     let bin = ''
     for (const b of bytes) bin += String.fromCharCode(b)
     const encoded = btoa(bin)
-    await sh(`mkdir -p ${dir} && : > ${b64}`)
-    for (let i = 0; i < encoded.length; i += 1800) {
-      await sh(`printf %s ${sq(encoded.slice(i, i + 1800))} >> ${b64}`)
+    await sh(`mkdir -p ${dir}`)
+    if (!encoded) {
+      await sh(`: > ${file}`)
+    } else {
+      // Ogni pezzo in un file suo, con `>` (riscrittura idempotente): se sh()
+      // ritenta un printf dopo un timeout, il contenuto resta lo stesso.
+      for (let i = 0, n = 0; i < encoded.length; i += 1800, n++) {
+        await sh(`printf %s ${sq(encoded.slice(i, i + 1800))} > ${b64}.${String(n).padStart(4, '0')}`)
+      }
+      await sh(`cat ${sq(b64)}.* | { base64 -d || base64 -D; } > ${file}`)
     }
-    await sh(`{ base64 -d < ${b64} || base64 -D < ${b64}; } > ${file}`)
     const out = await shWrite(`${buildCommentCmd(item)} ${file}`)
     return out || null
   } finally {
-    await sh(`unlink ${file} 2>/dev/null; unlink ${b64} 2>/dev/null`).catch(() => {})
+    await sh(`rm -f ${file} ${b64} ${b64}.* 2>/dev/null`).catch(() => {})
   }
 }
 
@@ -1527,10 +1549,16 @@ export async function viewItemGh(item) {
   const [base, extra] = await Promise.all([
     ghJsonBig(`${GH_PATH} ${formatViewCmd(item)}`),
     item.kind === 'pr'
-      ? ghJson(`${GH_PATH} gh pr view ${Number(item.number)} --repo ${sq(item.repo)} --json updatedAt,labels,assignees,requestedReviewers,reviewDecision,statusCheckRollup,baseRefName,headRefName,mergeable,closedAt`).catch(() => null)
+      ? ghJson(`${GH_PATH} gh pr view ${Number(item.number)} --repo ${sq(item.repo)} --json updatedAt,labels,assignees,reviewRequests,reviewDecision,statusCheckRollup,baseRefName,headRefName,mergeable,closedAt`).catch(() => null)
       : Promise.resolve(null),
   ])
-  return { ...(base || {}), ...(extra || {}) }
+  const detail = { ...(base || {}), ...(extra || {}) }
+  if (extra && Array.isArray(extra.reviewRequests)) {
+    detail.requestedReviewers = extra.reviewRequests
+      .map(r => (typeof r === 'string' ? r : (r?.login || r?.name || '')))
+      .filter(Boolean)
+  }
+  return detail
 }
 
 let clonesCache = { at: 0, data: null }
@@ -2153,12 +2181,9 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
       const root = cloneRoot || pickLocalClone(clones, item.repo)
       if (!root) throw new Error('Clone not found. Use the clone option below.')
       const branch = deriveBranchName(item)
-      const slug = branch.replace(/\//g, '-')
-      const existing = findWorktreeForItem(await listWorktrees(root), item) || await (async () => {
-        const dir = `${root}/.worktrees/${slug}`
-        const yes = await sh(`[ -d ${sq(dir)} ] && echo yes || echo no`)
-        return yes === 'yes' ? dir : null
-      })()
+      // Solo un worktree vero elencato da git: una cartella sotto .worktrees
+      // creata a mano non e' un worktree (git risalirebbe al clone principale).
+      const existing = findWorktreeForItem(await listWorktrees(root), item)
       const path = existing || await createWorktree(root, branch, baseRef, itemKey(item))
       const already = !!existing
       await startWorktreeSession(item, path, profile || null, skillName, modelSel?.model || '', modelSel?.provider || '')
@@ -2342,6 +2367,7 @@ function MenuDivider() {
 function CardContextMenu({ item, path, onClose }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const flowRef = useRef(false)
   const query = useQuery({
     queryKey: [ID, 'checkout', cardKey(item)],
     staleTime: 0,
@@ -2405,11 +2431,20 @@ function CardContextMenu({ item, path, onClose }) {
     }
   }
   const runAction = async () => {
-    if (busy || !state || !resolvedPath || action.kind === 'unavailable') return
+    if (flowRef.current || busy || !state || !resolvedPath || action.kind === 'unavailable') return
     if (action.kind === 'view-pr') { await openUrl(action.url || pr?.url); return }
+    flowRef.current = true
     setBusy(true); setErr('')
     try {
-      await assertCheckoutIdentity(resolvedPath, item, state.branch, expectedBranchesForItem(item, recordedWorktreeBranch(resolvedPath, itemKey(item))))
+      // Un worktree registrato per un'altra card non e' scrivibile: nessun
+      // branch atteso (checkoutIdentityOk e' fail-closed su lista vuota).
+      // Le card worktree non hanno un record di proprieta': valgono per il
+      // proprio branch esatto.
+      const wrec = worktreeRecord(resolvedPath)
+      const card = item?.kind === 'worktree' ? '' : itemKey(item)
+      const mineBranch = wrec && card ? recordedWorktreeBranch(resolvedPath, card) : ''
+      const expectedBranches = wrec && card && !mineBranch ? [] : expectedBranchesForItem(item, mineBranch)
+      await assertCheckoutIdentity(resolvedPath, item, state.branch, expectedBranches)
       const cmds = buildGitFlowCommands({ item, path: resolvedPath, branch: state.branch, state, action })
       let prUrl = ''
       for (const step of cmds) {
@@ -2427,6 +2462,7 @@ function CardContextMenu({ item, path, onClose }) {
     } catch (e) {
       setErr(String(e?.message || e))
     } finally {
+      flowRef.current = false
       setBusy(false)
     }
   }
@@ -2664,7 +2700,7 @@ function NewWorktreeButton() {
         await sh(`gh repo view ${sq(repo)} --json nameWithOwner`)
         await shWrite(`gh repo clone ${sq(repo)} ${sq(root)}`)
       }
-      const path = await createWorktree(root, branch, baseRef)
+      const path = await createWorktree(root, branch, baseRef, `wt:${repo}#${branch}`)
       await startFreeSession(repo, branch, path, profile || null, fskill, `wt:${path}`, fmodel?.model || '', fmodel?.provider || '')
       try {
         const prs = await ghJson(`${GH} pr list --repo ${sq(repo)} --head ${sq(branch)} --json number --limit 1`)
@@ -2673,7 +2709,7 @@ function NewWorktreeButton() {
           const sid = readSessionMap()[`wt:${path}`]
           if (sid && pluginCtx) {
             const map = readSessionMap()
-            map[`${repo}#${n}`] = sid
+            map[`${repo}#pr#${n}`] = sid
             pluginCtx.storage.set(STORAGE_KEY_WORKTREE_SESSIONS, map)
             try { $sessionMapVersion.set($sessionMapVersion.get() + 1) } catch {}
             host.notify?.({ kind: 'success', message: `Linked to PR #${n}.` })
@@ -2831,10 +2867,13 @@ function TaskDetail({ item, onClose }) {
     staleTime: 30_000,
   })
   const viewError = view.error ? errorText(view.error) : ''
+  const actRef = useRef(false)
   const act = fn => async () => {
+    if (actRef.current) return
+    actRef.current = true
     setBusy(true); setErr('')
     try { await fn() } catch (e) { setErr(String(e?.message || e)); host.notify?.({ kind: 'error', message: String(e?.message || e) }) }
-    finally { setBusy(false) }
+    finally { actRef.current = false; setBusy(false) }
   }
   const detail = (view.data && typeof view.data === 'object') ? view.data : {}
   const labels = Array.isArray(detail.labels) ? detail.labels : (Array.isArray(item.labels) ? item.labels : [])
