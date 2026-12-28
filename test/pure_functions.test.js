@@ -10,7 +10,7 @@ import {
   mergeMethodOk, formatMergeCmd, externalUrlOk, sanitizeFilter, numOk, scratchPath, profileName, cloneTargetPath,  checkSummary, reviewLabel, formatApproveCmd, sessionPresence, sessionTitleRef, decodeHexDump, parseSkillNames, skillMatchesQuery, branchOk, formatFreeSeedMessage, worktreeToItems, attachWorktreeMtimes, cardKey, findWorktreeForItem, freeSessionMatches, findLiveForItem,  formatSkillInvoke, parseModelOptions, errorText, gwErrorText, apiIssueState, apiRowToItem, ghStateParam, formatAgentWorktreeMessage, formatAgentFreeMessage, sanitizeSkillName, assertSkillUsable, neutralizeUntrusted, itemKey, lookupSid, storeSid, lookupLinked, isShellDead, withApiFallback, prRowToItem, collectSessionIds, rawTopKeys, createSessionTolerant,
   readChunksConcurrently, pickLocalClone, parseCloneScanOutput, buildWorktreeCommand, createWorktree, parseWorktreeList, findWorktree,
   resolveWorktreePathForItem, gitBaseCandidates, buildGitStateCommand, parseGitState, gitFlowForState, gitCommitTitle, gitPrBody, buildGitFlowCommands,
-  buildCheckoutIdentityCommand, parseCheckoutIdentity, checkoutIdentityOk, loadSourceSettings,
+  buildCheckoutIdentityCommand, parseCheckoutIdentity, checkoutIdentityOk, expectedBranchForItem, loadSourceSettings,
   STORAGE_KEY_REPOS, STORAGE_KEY_CLONE_ROOTS,
 } from '../desktop/plugin.js'
 
@@ -765,4 +765,14 @@ test('withApiFallback keeps a forced gh CLI data source (no API fallback)', asyn
   } finally {
     loadSourceSettings({ storage: { get: () => ({ mode: 'auto', token: '' }) } })
   }
+})
+
+test('checkout identity enforces the expected branch and tolerates folder-named worktree cards', () => {
+  const id = { remote: 'https://github.com/a/b.git', branch: 'issue/42-fix' }
+  assert.equal(checkoutIdentityOk(id, { repo: 'a/b' }, 'issue/42-fix', 'issue/42-fix'), true)
+  assert.equal(checkoutIdentityOk(id, { repo: 'a/b' }, 'issue/42-fix', 'issue/99-other'), false)
+  assert.equal(checkoutIdentityOk({ ...id, branch: 'issue/42-fix-3' }, { repo: 'a/b' }, 'issue/42-fix-3', 'issue/42-fix'), true)
+  assert.equal(checkoutIdentityOk({ remote: 'git@gitlab.com:me/git-tasks.git', branch: 'wt-x' }, { repo: 'git-tasks' }, 'wt-x'), true)
+  assert.equal(expectedBranchForItem({ kind: 'pr', headRefName: 'feat/x', isCrossRepository: false }), 'feat/x')
+  assert.equal(expectedBranchForItem({ kind: 'issue', repo: 'a/b', number: 42, title: 'Login' }), 'issue/42-login')
 })

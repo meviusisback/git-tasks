@@ -22,6 +22,26 @@ export const STORAGE_KEY_FILTER = 'filter'
 export const STORAGE_KEY_WORKTREE_SESSIONS = 'worktreeSessions'
 export const STORAGE_KEY_CLONE_ROOTS = 'cloneRoots'
 export const STORAGE_KEY_SOURCE = 'dataSource'
+export const STORAGE_KEY_SESSION_PROFILES = 'sessionProfiles'
+// Una sessione vive sul profilo con cui e' nata: per riaprirla va detto quel
+// profilo, altrimenti host.openSession la cerca sul profilo attivo.
+export function rememberSessionProfile(sid, profile) {
+  if (!sid || !profile) return
+  try {
+    const map = pluginCtx?.storage.get(STORAGE_KEY_SESSION_PROFILES, {}) || {}
+    if (map[sid] === profile) return
+    map[sid] = profile
+    pluginCtx?.storage.set(STORAGE_KEY_SESSION_PROFILES, map)
+  } catch {}
+}
+export function sessionProfileFor(sid) {
+  if (!sid) return ''
+  try { return String((pluginCtx?.storage.get(STORAGE_KEY_SESSION_PROFILES, {}) || {})[sid] || '') } catch { return '' }
+}
+export function openSessionOptions(sid, profile = '') {
+  const p = String(profile || sessionProfileFor(sid) || '')
+  return { intent: 'tab', ...(p ? { profile: p } : {}) }
+}
 export const DEFAULT_CLONE_ROOTS = ['~/repo', '~/repos', '~/src', '~/orca', '~/dev', '~/projects']
 export const BUILD_TAG = 'parchment-20261017-v8'
 if (typeof console !== 'undefined') console.log('[git-tasks] build ' + BUILD_TAG)
@@ -424,22 +444,21 @@ export async function createSessionTolerant(params) {
 }
 
 // Il gateway canonico non accetta piu `messages` in session.create: prima si crea,
-// poi si invia il testo con prompt.submit. Una sola volta: prompt.submit e' una
-// scrittura, e dopo un fallimento incerto non si ripete (verrebbe duplicata o
-// persa a seconda di cosa e' arrivato al gateway).
+// poi si invia il testo con prompt.submit. Una sola volta, alla sessione viva
+// restituita da session.create: prompt.submit e' una scrittura, e dopo un
+// fallimento incerto non si ripete (verrebbe duplicata o persa a seconda di
+// cosa e' arrivato al gateway).
 export async function submitSeedText(raw, message, profile) {
   const text = String(message || '')
   if (!text) return
   const ids = collectSessionIds(raw)
-  if (!ids.length) throw new Error(`no session id in session.create response (keys: ${rawTopKeys(raw)})`)
-  let lastErr = null
-  for (const sid of ids) {
-    try {
-      await host.request('prompt.submit', { session_id: sid, text, ...(profile ? { profile } : {}) })
-      return
-    } catch (e) { lastErr = e }
+  const sid = ids[0]
+  if (!sid) throw new Error(`no session id in session.create response (keys: ${rawTopKeys(raw)})`)
+  try {
+    await host.request('prompt.submit', { session_id: sid, text, ...(profile ? { profile } : {}) })
+  } catch (e) {
+    throw new Error(`seed message not accepted: ${errorText(e)}`)
   }
-  throw new Error(`seed message not accepted: ${errorText(lastErr)}`)
 }
 
 export async function openAgentSession(opts = {}) {
@@ -465,7 +484,8 @@ export async function openAgentSession(opts = {}) {
       $sessionMapVersion.set(Date.now())
     } catch {}
   }
-  await host.openSession(sid, { intent: 'tab' })
+  rememberSessionProfile(sid, opts.profile)
+  await host.openSession(sid, openSessionOptions(sid, opts.profile))
   try {
     await submitSeedText(raw, opts.message, opts.profile || null)
   } catch (e) {
@@ -708,7 +728,8 @@ export function resolveWorktreePathForItem(item, worktrees) {
   if (!item) return null
   if (item.kind === 'worktree') return item.path || null
   const all = Array.isArray(worktrees) ? worktrees : []
-  const scoped = all.filter(w => w && w.repo === item.repo)
+  const want = String(item.repo || '').toLowerCase()
+  const scoped = all.filter(w => w && String(w.repo || '').toLowerCase() === want)
   if (!scoped.length) return null
   return findWorktreeForItem(scoped, item)
 }
@@ -823,17 +844,30 @@ export function parseCheckoutIdentity(stdout) {
   return out
 }
 
-export function checkoutIdentityOk(id, item, branch) {
-  const want = String(item?.repo || '').toLowerCase()
-  const got = String(remoteToRepo(id?.remote || '') || '').toLowerCase()
-  return !!want && got === want && !!branch && id?.branch === branch
+// Il branch atteso della card: head della PR quando c'e', altrimenti lo slug
+// derivato. findWorktree accetta anche il suffisso -<suffix> delle collisioni,
+// quindi la verifica fa lo stesso.
+export function expectedBranchForItem(item) {
+  if (item?.kind === 'pr' && item.headRefName && !item.isCrossRepository) return String(item.headRefName)
+  return deriveBranchName(item)
 }
 
-export async function assertCheckoutIdentity(path, item, branch) {
+export function checkoutIdentityOk(id, item, branch, expected = '') {
+  if (!branch || id?.branch !== branch) return false
+  if (expected && id.branch !== expected && !String(id.branch || '').startsWith(expected + '-')) return false
+  // Il remoto si confronta con item.repo solo quando la card porta uno slug
+  // owner/repo: le card worktree nate da un clone senza origin github hanno
+  // il nome della cartella come repo.
+  if (!repoOk(item?.repo)) return true
+  const got = String(remoteToRepo(id?.remote || '') || '').toLowerCase()
+  return !!got && got === String(item.repo).toLowerCase()
+}
+
+export async function assertCheckoutIdentity(path, item, branch, expected = '') {
   const id = parseCheckoutIdentity(await sh(buildCheckoutIdentityCommand(path)))
-  if (!checkoutIdentityOk(id, item, branch)) {
+  if (!checkoutIdentityOk(id, item, branch, expected)) {
     const where = id.remote ? (remoteToRepo(id.remote) || id.remote) : 'not a git checkout'
-    throw new Error(`Refusing to write: ${path} is ${where} on ${id.branch || 'detached HEAD'}, expected ${item?.repo} on ${branch || '?'}.`)
+    throw new Error(`Refusing to write: ${path} is ${where} on ${id.branch || 'detached HEAD'}, expected ${item?.repo} on ${expected || branch || '?'}.`)
   }
   return id
 }
@@ -1243,7 +1277,8 @@ export async function fetchRepoItemsGh(repos, opts = {}) {
     return settled.filter(r => r.status === 'fulfilled').flatMap(r => r.value)
   }
   // Ogni repo e indipendente: tutti in parallelo, ordine conservato; uno rotto non affonda gli altri.
-  const settled = await Promise.allSettled(list.map(r => sh(buildListScript([r], { ...opts, limit: opts.limit || 15 }))))
+  // Il listato esce su shBig: shell.exec taglia lo stdout agli ultimi 4000 caratteri.
+  const settled = await Promise.allSettled(list.map(r => shBig(buildListScript([r], { ...opts, limit: opts.limit || 15 }))))
   const failed = settled.filter(r => r.status === 'rejected')
   if (failed.length) host.notify?.({ kind: 'error', message: `${failed.length} repo(s) failed to load; showing the rest.` })
   return settled.filter(r => r.status === 'fulfilled').flatMap(r => parseListOutput(r.value))
@@ -1488,7 +1523,8 @@ export async function startFreeSession(repo, branch, worktreePath, profile = nul
       try { $sessionMapVersion.set($sessionMapVersion.get() + 1) } catch {}
     } catch {}
   }
-  await host.openSession(storedId, { intent: 'tab' })
+  rememberSessionProfile(storedId, profile)
+  await host.openSession(storedId, openSessionOptions(storedId, profile))
   try {
     await submitSeedText(raw, formatFreeSeedMessage(repo, branch, skill), profile)
   } catch (e) {
@@ -1513,7 +1549,8 @@ export async function startWorktreeSession(item, worktreePath, profile = null, s
     throw new Error(`session.create did not return a session id: ${JSON.stringify(raw).slice(0, 300)}`)
   }
   try {
-    await host.openSession(storedId, { intent: 'tab' })
+    rememberSessionProfile(storedId, profile)
+    await host.openSession(storedId, openSessionOptions(storedId, profile))
   } catch (e) {
     throw new Error(`created session but could not open it: ${e?.message || e}`)
   }
@@ -1997,7 +2034,7 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
       }
       if (id) {
         try {
-          await host.openSession(id, { intent: 'tab' })
+          await host.openSession(id, openSessionOptions(id))
           persist()
           host.notify?.({ kind: 'success', message: 'Opened existing worktree session.' })
         } catch (e) {
@@ -2142,7 +2179,7 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
     ] }) : null,
     (linkedSid && !existingPath && !dialog) ? jsx(PBtn, {
       kind: 'secondary', disabled: busy,
-      onClick: async e => { e.stopPropagation(); try { await host.openSession(linkedSid, { intent: 'tab' }) } catch (err) { host.notify?.({ kind: 'error', message: String(err?.message || err) }) } },
+      onClick: async e => { e.stopPropagation(); try { await host.openSession(linkedSid, openSessionOptions(linkedSid)) } catch (err) { host.notify?.({ kind: 'error', message: String(err?.message || err) }) } },
       children: 'Go to session',
     }) : null,
     (setup && !existingPath) ? jsx(Dialog, { open: true, onOpenChange: o => { if (!o) setDialog(null) }, children:
@@ -2293,7 +2330,7 @@ function CardContextMenu({ item, path, onClose }) {
     if (action.kind === 'view-pr') { await openUrl(action.url || pr?.url); return }
     setBusy(true); setErr('')
     try {
-      await assertCheckoutIdentity(resolvedPath, item, state.branch)
+      await assertCheckoutIdentity(resolvedPath, item, state.branch, expectedBranchForItem(item))
       const cmds = buildGitFlowCommands({ item, path: resolvedPath, branch: state.branch, state, action })
       let prUrl = ''
       for (const step of cmds) {
@@ -2415,7 +2452,7 @@ function TaskCard({ item, linked, knownWorktrees }) {
       }
       if (sid) {
         try {
-          await host.openSession(sid, { intent: 'tab' })
+          await host.openSession(sid, openSessionOptions(sid))
         } catch (openErr) {
           try {
             const map = readSessionMap()
