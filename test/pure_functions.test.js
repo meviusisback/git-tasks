@@ -10,7 +10,7 @@ import {
   mergeMethodOk, formatMergeCmd, externalUrlOk, sanitizeFilter, numOk, scratchPath, profileName, cloneTargetPath,  checkSummary, reviewLabel, formatApproveCmd, sessionPresence, sessionTitleRef, decodeHexDump, parseSkillNames, skillMatchesQuery, branchOk, formatFreeSeedMessage, worktreeToItems, attachWorktreeMtimes, cardKey, findWorktreeForItem, freeSessionMatches, findLiveForItem,  formatSkillInvoke, parseModelOptions, errorText, gwErrorText, apiIssueState, apiRowToItem, ghStateParam, formatAgentWorktreeMessage, formatAgentFreeMessage, sanitizeSkillName, assertSkillUsable, neutralizeUntrusted, itemKey, lookupSid, storeSid, lookupLinked, isShellDead, withApiFallback, prRowToItem, collectSessionIds, rawTopKeys, createSessionTolerant,
   readChunksConcurrently, pickLocalClone, parseCloneScanOutput, buildWorktreeCommand, createWorktree, parseWorktreeList, findWorktree,
   resolveWorktreePathForItem, gitBaseCandidates, buildGitStateCommand, parseGitState, gitFlowForState, gitCommitTitle, gitPrBody, buildGitFlowCommands,
-  buildCheckoutIdentityCommand, parseCheckoutIdentity, checkoutIdentityOk, expectedBranchesForItem, remoteMatchesRepo, runMerge, resetShellProbe, loadSourceSettings,
+  buildCheckoutIdentityCommand, parseCheckoutIdentity, checkoutIdentityOk, expectedBranchesForItem, remoteMatchesRepo, runMerge, runApprove, resetShellProbe, resetShellSessionCache, loadSourceSettings,
   STORAGE_KEY_REPOS, STORAGE_KEY_CLONE_ROOTS,
 } from '../desktop/plugin.js'
 
@@ -777,7 +777,7 @@ test('checkout identity requires the exact branch and tolerates folder-named wor
   assert.equal(checkoutIdentityOk({ ...id, branch: 'issue/42-login-3' }, issue, 'issue/42-login-3', expectedBranchesForItem(issue, 'issue/42-login-3')), true)
   // le card worktree usano il proprio branch
   const wt = { kind: 'worktree', repo: 'a/b', branch: 'feat/x', title: 'feat/x' }
-  assert.deepEqual(expectedBranchesForItem(wt), ['feat/x', 'issue/0-feat-x'])
+  assert.deepEqual(expectedBranchesForItem(wt), ['feat/x'])
   assert.equal(checkoutIdentityOk({ ...id, branch: 'feat/x' }, wt, 'feat/x', expectedBranchesForItem(wt)), true)
   // la PR accetta head e slug derivato
   const pr = { kind: 'pr', repo: 'a/b', number: 7, title: 'Fix', headRefName: 'feat/x', isCrossRepository: false }
@@ -814,6 +814,36 @@ test('a write is sent once and never falls back to the API after a shell.exec er
   try {
     await assert.rejects(() => runMerge({ kind: 'pr', repo: 'a/b', number: 3 }, 'squash'), /shell\.exec|timed out/)
     assert.equal(writes.length, 1, 'the merge command must be sent exactly once')
+  } finally {
+    sdk.host.request = orig
+    loadSourceSettings({ storage: { get: () => ({ mode: 'auto', token: '' }) } })
+  }
+})
+
+test('a PR card does not adopt a suffixed branch created for someone else', () => {
+  const entries = [{ branch: 'feat/x-2', path: '/r/fx2' }]
+  const pr = { kind: 'pr', repo: 'a/b', number: 7, title: 'Fix', headRefName: 'feat/x', isCrossRepository: false }
+  assert.equal(findWorktreeForItem(entries, pr), null)
+  assert.ok(!expectedBranchesForItem(pr).includes('feat/x-2'))
+  assert.equal(checkoutIdentityOk({ remote: 'https://github.com/a/b.git', branch: 'feat/x-2' }, pr, 'feat/x-2', expectedBranchesForItem(pr)), false)
+  // ma un worktree creato PROPRIO per questa card accetta il branch registrato
+  assert.equal(checkoutIdentityOk({ remote: 'https://github.com/a/b.git', branch: 'feat/x-2' }, pr, 'feat/x-2', expectedBranchesForItem(pr, 'feat/x-2')), true)
+})
+
+test('a write with no active chat is refused before sending anything', async () => {
+  const sdk = await import('@hermes/plugin-sdk')
+  const orig = sdk.host.request
+  const calls = []
+  sdk.host.request = async (method) => {
+    calls.push(method)
+    if (method === 'session.active_list') return { sessions: [] }
+    return {}
+  }
+  loadSourceSettings({ storage: { get: () => ({ mode: 'gh', token: '' }) } })
+  resetShellSessionCache()
+  try {
+    await assert.rejects(() => runApprove({ kind: 'pr', repo: 'a/b', number: 3 }), /no active session/)
+    assert.ok(!calls.includes('shell.exec'), 'no shell.exec frame without a session id')
   } finally {
     sdk.host.request = orig
     loadSourceSettings({ storage: { get: () => ({ mode: 'auto', token: '' }) } })

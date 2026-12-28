@@ -44,19 +44,28 @@ export function openSessionOptions(sid, profile = '') {
 }
 export const STORAGE_KEY_WORKTREE_BRANCHES = 'worktreeBranches'
 // Il branch esatto di ogni worktree creato dal plugin (createWorktree puo'
-// aggiungere un suffisso -<suffix> se il nome e' gia' preso).
-export function rememberWorktreeBranch(path, branch) {
+// aggiungere un suffisso -<suffix> se il nome e' gia' preso), legato alla card
+// che lo ha generato: un worktree nato per un'altra card non conta.
+export function rememberWorktreeBranch(path, branch, card = '') {
   if (!path || !branch) return
   try {
     const map = pluginCtx?.storage.get(STORAGE_KEY_WORKTREE_BRANCHES, {}) || {}
-    if (map[path] === branch) return
-    map[path] = branch
+    const next = { branch: String(branch), card: String(card || '') }
+    const cur = map[path]
+    if (cur && cur.branch === next.branch && cur.card === next.card) return
+    map[path] = next
     pluginCtx?.storage.set(STORAGE_KEY_WORKTREE_BRANCHES, map)
   } catch {}
 }
-export function worktreeBranchFor(path) {
+export function recordedWorktreeBranch(path, card = '') {
   if (!path) return ''
-  try { return String((pluginCtx?.storage.get(STORAGE_KEY_WORKTREE_BRANCHES, {}) || {})[String(path)] || '') } catch { return '' }
+  try {
+    const rec = (pluginCtx?.storage.get(STORAGE_KEY_WORKTREE_BRANCHES, {}) || {})[String(path)]
+    if (!rec) return ''
+    if (typeof rec === 'string') return rec   // formato vecchio: solo il branch
+    if (!card || String(rec.card || '') !== String(card)) return ''
+    return String(rec.branch || '')
+  } catch { return '' }
 }
 export const DEFAULT_CLONE_ROOTS = ['~/repo', '~/repos', '~/src', '~/orca', '~/dev', '~/projects']
 export const BUILD_TAG = 'parchment-20261017-v8'
@@ -733,15 +742,20 @@ export function parseWorktreeList(text) {
 // Trova il worktree di un task: slug derivato, suffisso anti-collisione,
 // oppure head reale della PR (worktree nato libero o dall'agente).
 export function findWorktreeForItem(entries, item) {
-  const branch = item?.kind === 'pr' && item.headRefName && !item.isCrossRepository
-    ? item.headRefName
-    : deriveBranchName(item)
-  const found = findWorktree(entries, branch)
-  if (found) return found
-  if (item?.kind === 'pr' && branch !== deriveBranchName(item)) {
-    return findWorktree(entries, deriveBranchName(item))
+  const derived = deriveBranchName(item)
+  const head = item?.kind === 'pr' && item.headRefName && !item.isCrossRepository ? String(item.headRefName) : ''
+  const list = Array.isArray(entries) ? entries : []
+  const exact = list.find(e => e.branch === (head || derived))
+  if (exact) return exact.path
+  if (head && head !== derived) {
+    const derivedExact = list.find(e => e.branch === derived)
+    if (derivedExact) return derivedExact.path
   }
-  return null
+  // Il suffisso si accetta solo sullo slug derivato dalla card (collisione creata
+  // dal plugin): l'head di una PR deve combaciare esatto, altrimenti feat/x-2
+  // finirebbe sulla card di feat/x.
+  const suffixed = list.find(e => String(e.branch || '').startsWith(derived + '-'))
+  return suffixed ? suffixed.path : null
 }
 
 // Trova il worktree di un branch: esatto oppure con suffisso anti-collisione.
@@ -884,7 +898,7 @@ export function expectedBranchesForItem(item, recorded = '') {
   const out = []
   const add = b => { const s = String(b || '').trim(); if (s && !out.includes(s)) out.push(s) }
   if (recorded) add(recorded)
-  if (item?.kind === 'worktree') add(item.branch)
+  if (item?.kind === 'worktree') { add(item.branch); return out }
   if (item?.kind === 'pr' && item.headRefName && !item.isCrossRepository) add(item.headRefName)
   add(deriveBranchName(item))
   return out
@@ -1430,9 +1444,8 @@ export async function postCommentGh(item, text) {
       await sh(`printf %s ${sq(encoded.slice(i, i + 1800))} >> ${b64}`)
     }
     await sh(`{ base64 -d < ${b64} || base64 -D < ${b64}; } > ${file}`)
-    const out = await shWrite(`${buildCommentCmd(item)} ${file} --json url`)
-    if (!out) return null
-    try { return JSON.parse(out) } catch { throw new Error('gh JSON parse failed: ' + out.slice(0, 300)) }
+    const out = await shWrite(`${buildCommentCmd(item)} ${file}`)
+    return out || null
   } finally {
     await sh(`unlink ${file} 2>/dev/null; unlink ${b64} 2>/dev/null`).catch(() => {})
   }
@@ -1532,11 +1545,11 @@ export async function discoverLocalClones() {
 
 const BASEREF_SAFE = /^(?!-)[A-Za-z0-9_.\/-]+$/
 
-export async function createWorktree(repoRoot, branch, baseRef = '') {
+export async function createWorktree(repoRoot, branch, baseRef = '', card = '') {
   if (baseRef && !BASEREF_SAFE.test(baseRef)) throw new Error(`refusing unsafe base ref: ${baseRef}`)
   try {
     const adopted = (await listWorktrees(repoRoot)).find(w => w?.branch === branch)
-    if (adopted?.path) { rememberWorktreeBranch(adopted.path, adopted.branch); return adopted.path }
+    if (adopted?.path) { rememberWorktreeBranch(adopted.path, adopted.branch, card); return adopted.path }
   } catch { /* fallback al flusso normale */ }
   const slug = String(branch).replace(/\//g, '-')
   let b = branch
@@ -1551,7 +1564,7 @@ export async function createWorktree(repoRoot, branch, baseRef = '') {
   } catch { /* treat as new branch */ }
   await shWrite(`git -C ${sq(repoRoot)} fetch --prune origin && git -C ${sq(repoRoot)} worktree add ${sq(dir)} -b ${sq(b)}${baseRef ? ' ' + sq(baseRef) : ''}`)
   const path = `${repoRoot}/${dir}`
-  rememberWorktreeBranch(path, b)
+  rememberWorktreeBranch(path, b, card)
   return path
 }
 
@@ -1707,6 +1720,7 @@ export async function shellAvailable() {
   return shellProbe
 }
 export function resetShellProbe() { shellProbe = null; shellProbeAt = 0 }
+export function resetShellSessionCache() { shellSessionCache = { at: 0, id: '' } }
 
 export function isShellDead(e) {
   const m = String(e?.message || e || '')
@@ -2145,7 +2159,7 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
         const yes = await sh(`[ -d ${sq(dir)} ] && echo yes || echo no`)
         return yes === 'yes' ? dir : null
       })()
-      const path = existing || await createWorktree(root, branch, baseRef)
+      const path = existing || await createWorktree(root, branch, baseRef, itemKey(item))
       const already = !!existing
       await startWorktreeSession(item, path, profile || null, skillName, modelSel?.model || '', modelSel?.provider || '')
       host.notify?.({ kind: 'success', message: already ? 'Reopened existing worktree session.' : 'Worktree session opened.' })
@@ -2183,7 +2197,7 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
           const got = remoteToRepo(normalizeRemoteUrl(ident.remote)) || ident.remote || 'not a git checkout'
           throw new Error(`That folder is ${got}, not ${item.repo}.`)
         }
-        const path = await createWorktree(root, deriveBranchName(item), baseRef)
+        const path = await createWorktree(root, deriveBranchName(item), baseRef, itemKey(item))
         await startWorktreeSession(item, path, profile || null, skillName, modelSel?.model || '', modelSel?.provider || '')
         setCloneRoot(root)
         setExistingPath(path)
@@ -2197,7 +2211,7 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
       const home = await shHome()
       const dest = cloneTargetPath(targetRoot || (roots && roots[0]) || '~/repo', item.repo, home)
       await shWrite(`gh repo clone ${sq(item.repo)} ${sq(dest)}`)
-      const path = await createWorktree(dest, deriveBranchName(item), baseRef)
+      const path = await createWorktree(dest, deriveBranchName(item), baseRef, itemKey(item))
       await startWorktreeSession(item, path, profile || null, skillName, modelSel?.model || '', modelSel?.provider || '')
       setCloneRoot(dest)
       setExistingPath(path)
@@ -2395,7 +2409,7 @@ function CardContextMenu({ item, path, onClose }) {
     if (action.kind === 'view-pr') { await openUrl(action.url || pr?.url); return }
     setBusy(true); setErr('')
     try {
-      await assertCheckoutIdentity(resolvedPath, item, state.branch, expectedBranchesForItem(item, worktreeBranchFor(resolvedPath)))
+      await assertCheckoutIdentity(resolvedPath, item, state.branch, expectedBranchesForItem(item, recordedWorktreeBranch(resolvedPath, itemKey(item))))
       const cmds = buildGitFlowCommands({ item, path: resolvedPath, branch: state.branch, state, action })
       let prUrl = ''
       for (const step of cmds) {
