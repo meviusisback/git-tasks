@@ -42,6 +42,22 @@ export function openSessionOptions(sid, profile = '') {
   const p = String(profile || sessionProfileFor(sid) || '')
   return { intent: 'tab', ...(p ? { profile: p } : {}) }
 }
+export const STORAGE_KEY_WORKTREE_BRANCHES = 'worktreeBranches'
+// Il branch esatto di ogni worktree creato dal plugin (createWorktree puo'
+// aggiungere un suffisso -<suffix> se il nome e' gia' preso).
+export function rememberWorktreeBranch(path, branch) {
+  if (!path || !branch) return
+  try {
+    const map = pluginCtx?.storage.get(STORAGE_KEY_WORKTREE_BRANCHES, {}) || {}
+    if (map[path] === branch) return
+    map[path] = branch
+    pluginCtx?.storage.set(STORAGE_KEY_WORKTREE_BRANCHES, map)
+  } catch {}
+}
+export function worktreeBranchFor(path) {
+  if (!path) return ''
+  try { return String((pluginCtx?.storage.get(STORAGE_KEY_WORKTREE_BRANCHES, {}) || {})[String(path)] || '') } catch { return '' }
+}
 export const DEFAULT_CLONE_ROOTS = ['~/repo', '~/repos', '~/src', '~/orca', '~/dev', '~/projects']
 export const BUILD_TAG = 'parchment-20261017-v8'
 if (typeof console !== 'undefined') console.log('[git-tasks] build ' + BUILD_TAG)
@@ -102,6 +118,22 @@ export function remoteToRepo(url) {
   const m = String(url).trim().match(/github\.com[:\/]([^\/\s]+\/[^\/\s#?]+?)(?:\.git)?\s*$/i)
   if (!m) return null
   return m[1].replace(/\.git$/i, '')
+}
+
+// remote normalizzato (slash finali, ssh://host:port/): per confronti e per il
+// controllo del'origine di una cartella incollata a mano.
+export function normalizeRemoteUrl(url) {
+  let s = String(url || '').trim()
+  s = s.replace(/\/+$/, '')
+  s = s.replace(/^(?:ssh:\/\/)?[^@\/\s]+@github\.com:\d+\//i, 'https://github.com/')
+  s = s.replace(/^ssh:\/\/github\.com:\d+\//i, 'https://github.com/')
+  return s
+}
+
+export function remoteMatchesRepo(remote, repo) {
+  if (!repoOk(repo)) return false
+  const got = remoteToRepo(normalizeRemoteUrl(remote))
+  return !!got && got.toLowerCase() === String(repo).toLowerCase()
 }
 
 export const ROOT_SAFE = /^[A-Za-z0-9_.\/~][A-Za-z0-9_.\/~ -]*$/
@@ -844,23 +876,29 @@ export function parseCheckoutIdentity(stdout) {
   return out
 }
 
-// Il branch atteso della card: head della PR quando c'e', altrimenti lo slug
-// derivato. findWorktree accetta anche il suffisso -<suffix> delle collisioni,
-// quindi la verifica fa lo stesso.
-export function expectedBranchForItem(item) {
-  if (item?.kind === 'pr' && item.headRefName && !item.isCrossRepository) return String(item.headRefName)
-  return deriveBranchName(item)
+// I branch accettati per una card: quello registrato alla creazione del worktree
+// (esatto, con suffisso se c'e' stato), poi quelli che la card dichiara (branch
+// del worktree, head della PR) e lo slug derivato. Confronto esatto, niente
+// prefissi: un branch "issue/42-fix-3" non passa per "issue/42-fix".
+export function expectedBranchesForItem(item, recorded = '') {
+  const out = []
+  const add = b => { const s = String(b || '').trim(); if (s && !out.includes(s)) out.push(s) }
+  if (recorded) add(recorded)
+  if (item?.kind === 'worktree') add(item.branch)
+  if (item?.kind === 'pr' && item.headRefName && !item.isCrossRepository) add(item.headRefName)
+  add(deriveBranchName(item))
+  return out
 }
 
 export function checkoutIdentityOk(id, item, branch, expected = '') {
   if (!branch || id?.branch !== branch) return false
-  if (expected && id.branch !== expected && !String(id.branch || '').startsWith(expected + '-')) return false
+  const exp = (Array.isArray(expected) ? expected : [expected]).map(x => String(x || '').trim()).filter(Boolean)
+  if (exp.length && !exp.includes(id.branch)) return false
   // Il remoto si confronta con item.repo solo quando la card porta uno slug
   // owner/repo: le card worktree nate da un clone senza origin github hanno
   // il nome della cartella come repo.
   if (!repoOk(item?.repo)) return true
-  const got = String(remoteToRepo(id?.remote || '') || '').toLowerCase()
-  return !!got && got === String(item.repo).toLowerCase()
+  return remoteMatchesRepo(id?.remote, item.repo)
 }
 
 export async function assertCheckoutIdentity(path, item, branch, expected = '') {
@@ -1095,6 +1133,23 @@ async function shOne(cmd) {
   return String(r.stdout || '').trim()
 }
 
+// Le scritture non si ripetono: dopo un errore di shell.exec l'esito e' incerto
+// (il comando puo' essere arrivato lo stesso). Niente retry su un'altra sessione
+// e niente fallback all'API: l'errore torna al chiamante.
+async function shWrite(cmd) {
+  const run = shQueue.then(() => writeOnce(cmd), () => writeOnce(cmd))
+  shQueue = run.then(() => {}, () => {})
+  return run
+}
+
+async function writeOnce(cmd) {
+  const sid = await resolveShellSessionId()
+  if (!sid) throw new Error('no active session: cannot run a write command')
+  const r = await gw('shell.exec', { command: cmd, session_id: sid })
+  if (r.code !== 0) throw new Error(String(r.stderr || r.stdout || `exit ${r.code}`).trim().slice(0, 600))
+  return String(r.stdout || '').trim()
+}
+
 async function shHome() {
   try { return (await sh('printf %s "$HOME"')).trim() } catch { return '' }
 }
@@ -1315,12 +1370,12 @@ export async function mergeApi(item, method) {
 
 export async function runApprove(item) {
   if ((await effectiveSource()) === 'api') return approveApi(item)
-  return withApiFallback(() => sh(formatApproveCmd(item)), () => approveApi(item))
+  return shWrite(formatApproveCmd(item))
 }
 
 export async function runMerge(item, method) {
   if ((await effectiveSource()) === 'api') return mergeApi(item, method)
-  return withApiFallback(() => sh(formatMergeCmd(item, method)), () => mergeApi(item, method))
+  return shWrite(formatMergeCmd(item, method))
 }
 
 export async function commentApi(item, text) {
@@ -1357,7 +1412,7 @@ export async function listUserReposGh(limit = 30) {
 
 export async function postComment(item, text) {
   if ((await effectiveSource()) === 'api') return commentApi(item, text)
-  return withApiFallback(() => postCommentGh(item, text), () => commentApi(item, text))
+  return postCommentGh(item, text)
 }
 
 export async function postCommentGh(item, text) {
@@ -1375,7 +1430,9 @@ export async function postCommentGh(item, text) {
       await sh(`printf %s ${sq(encoded.slice(i, i + 1800))} >> ${b64}`)
     }
     await sh(`{ base64 -d < ${b64} || base64 -D < ${b64}; } > ${file}`)
-    return ghJson(`${buildCommentCmd(item)} ${file} --json url`)
+    const out = await shWrite(`${buildCommentCmd(item)} ${file} --json url`)
+    if (!out) return null
+    try { return JSON.parse(out) } catch { throw new Error('gh JSON parse failed: ' + out.slice(0, 300)) }
   } finally {
     await sh(`unlink ${file} 2>/dev/null; unlink ${b64} 2>/dev/null`).catch(() => {})
   }
@@ -1383,7 +1440,7 @@ export async function postCommentGh(item, text) {
 
 export async function setItemState(item, action) {
   if ((await effectiveSource()) === 'api') return setItemStateApi(item, action)
-  return withApiFallback(() => sh(formatStateCmd(item, action)), () => setItemStateApi(item, action))
+  return shWrite(formatStateCmd(item, action))
 }
 
 export async function ghJsonBig(cmd) {
@@ -1479,7 +1536,7 @@ export async function createWorktree(repoRoot, branch, baseRef = '') {
   if (baseRef && !BASEREF_SAFE.test(baseRef)) throw new Error(`refusing unsafe base ref: ${baseRef}`)
   try {
     const adopted = (await listWorktrees(repoRoot)).find(w => w?.branch === branch)
-    if (adopted?.path) return adopted.path
+    if (adopted?.path) { rememberWorktreeBranch(adopted.path, adopted.branch); return adopted.path }
   } catch { /* fallback al flusso normale */ }
   const slug = String(branch).replace(/\//g, '-')
   let b = branch
@@ -1492,8 +1549,10 @@ export async function createWorktree(repoRoot, branch, baseRef = '') {
       dir = `.worktrees/${slug}-${suffix}`
     }
   } catch { /* treat as new branch */ }
-  await sh(`git -C ${sq(repoRoot)} fetch --prune origin && git -C ${sq(repoRoot)} worktree add ${sq(dir)} -b ${sq(b)}${baseRef ? ' ' + sq(baseRef) : ''}`)
-  return `${repoRoot}/${dir}`
+  await shWrite(`git -C ${sq(repoRoot)} fetch --prune origin && git -C ${sq(repoRoot)} worktree add ${sq(dir)} -b ${sq(b)}${baseRef ? ' ' + sq(baseRef) : ''}`)
+  const path = `${repoRoot}/${dir}`
+  rememberWorktreeBranch(path, b)
+  return path
 }
 
 export function formatFreeSeedMessage(repo, branch, skill = '') {
@@ -2118,6 +2177,12 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
         const root = expandRoot(manualPath)
         const yes = await sh(`[ -d ${sq(root)} ] && echo yes || echo no`)
         if (yes !== 'yes') throw new Error(`Folder not found: ${manualPath}`)
+        // La cartella incollata deve essere una copia di questo repo, non di un altro.
+        const ident = parseCheckoutIdentity(await sh(buildCheckoutIdentityCommand(root)))
+        if (!remoteMatchesRepo(ident.remote, item.repo)) {
+          const got = remoteToRepo(normalizeRemoteUrl(ident.remote)) || ident.remote || 'not a git checkout'
+          throw new Error(`That folder is ${got}, not ${item.repo}.`)
+        }
         const path = await createWorktree(root, deriveBranchName(item), baseRef)
         await startWorktreeSession(item, path, profile || null, skillName, modelSel?.model || '', modelSel?.provider || '')
         setCloneRoot(root)
@@ -2131,7 +2196,7 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
       await sh(`gh repo view ${sq(item.repo)} --json nameWithOwner`)
       const home = await shHome()
       const dest = cloneTargetPath(targetRoot || (roots && roots[0]) || '~/repo', item.repo, home)
-      await sh(`gh repo clone ${sq(item.repo)} ${sq(dest)}`)
+      await shWrite(`gh repo clone ${sq(item.repo)} ${sq(dest)}`)
       const path = await createWorktree(dest, deriveBranchName(item), baseRef)
       await startWorktreeSession(item, path, profile || null, skillName, modelSel?.model || '', modelSel?.provider || '')
       setCloneRoot(dest)
@@ -2330,11 +2395,11 @@ function CardContextMenu({ item, path, onClose }) {
     if (action.kind === 'view-pr') { await openUrl(action.url || pr?.url); return }
     setBusy(true); setErr('')
     try {
-      await assertCheckoutIdentity(resolvedPath, item, state.branch, expectedBranchForItem(item))
+      await assertCheckoutIdentity(resolvedPath, item, state.branch, expectedBranchesForItem(item, worktreeBranchFor(resolvedPath)))
       const cmds = buildGitFlowCommands({ item, path: resolvedPath, branch: state.branch, state, action })
       let prUrl = ''
       for (const step of cmds) {
-        const out = await sh(step.cmd)
+        const out = await shWrite(step.cmd)
         if (step.key === 'pr') {
           const match = String(out || '').match(/https:\/\/github\.com\/\S+/)
           if (match) prUrl = match[0]
@@ -2583,7 +2648,7 @@ function NewWorktreeButton() {
         const home = await shHome()
         root = cloneTargetPath((roots && roots[0]) || '~/repo', repo, home)
         await sh(`gh repo view ${sq(repo)} --json nameWithOwner`)
-        await sh(`gh repo clone ${sq(repo)} ${sq(root)}`)
+        await shWrite(`gh repo clone ${sq(repo)} ${sq(root)}`)
       }
       const path = await createWorktree(root, branch, baseRef)
       await startFreeSession(repo, branch, path, profile || null, fskill, `wt:${path}`, fmodel?.model || '', fmodel?.provider || '')

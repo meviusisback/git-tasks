@@ -10,7 +10,7 @@ import {
   mergeMethodOk, formatMergeCmd, externalUrlOk, sanitizeFilter, numOk, scratchPath, profileName, cloneTargetPath,  checkSummary, reviewLabel, formatApproveCmd, sessionPresence, sessionTitleRef, decodeHexDump, parseSkillNames, skillMatchesQuery, branchOk, formatFreeSeedMessage, worktreeToItems, attachWorktreeMtimes, cardKey, findWorktreeForItem, freeSessionMatches, findLiveForItem,  formatSkillInvoke, parseModelOptions, errorText, gwErrorText, apiIssueState, apiRowToItem, ghStateParam, formatAgentWorktreeMessage, formatAgentFreeMessage, sanitizeSkillName, assertSkillUsable, neutralizeUntrusted, itemKey, lookupSid, storeSid, lookupLinked, isShellDead, withApiFallback, prRowToItem, collectSessionIds, rawTopKeys, createSessionTolerant,
   readChunksConcurrently, pickLocalClone, parseCloneScanOutput, buildWorktreeCommand, createWorktree, parseWorktreeList, findWorktree,
   resolveWorktreePathForItem, gitBaseCandidates, buildGitStateCommand, parseGitState, gitFlowForState, gitCommitTitle, gitPrBody, buildGitFlowCommands,
-  buildCheckoutIdentityCommand, parseCheckoutIdentity, checkoutIdentityOk, expectedBranchForItem, loadSourceSettings,
+  buildCheckoutIdentityCommand, parseCheckoutIdentity, checkoutIdentityOk, expectedBranchesForItem, remoteMatchesRepo, runMerge, resetShellProbe, loadSourceSettings,
   STORAGE_KEY_REPOS, STORAGE_KEY_CLONE_ROOTS,
 } from '../desktop/plugin.js'
 
@@ -767,12 +767,55 @@ test('withApiFallback keeps a forced gh CLI data source (no API fallback)', asyn
   }
 })
 
-test('checkout identity enforces the expected branch and tolerates folder-named worktree cards', () => {
-  const id = { remote: 'https://github.com/a/b.git', branch: 'issue/42-fix' }
-  assert.equal(checkoutIdentityOk(id, { repo: 'a/b' }, 'issue/42-fix', 'issue/42-fix'), true)
-  assert.equal(checkoutIdentityOk(id, { repo: 'a/b' }, 'issue/42-fix', 'issue/99-other'), false)
-  assert.equal(checkoutIdentityOk({ ...id, branch: 'issue/42-fix-3' }, { repo: 'a/b' }, 'issue/42-fix-3', 'issue/42-fix'), true)
+test('checkout identity requires the exact branch and tolerates folder-named worktree cards', () => {
+  const id = { remote: 'https://github.com/a/b.git', branch: 'issue/42-login' }
+  const issue = { kind: 'issue', repo: 'a/b', number: 42, title: 'Login' }
+  assert.equal(checkoutIdentityOk(id, issue, 'issue/42-login', expectedBranchesForItem(issue)), true)
+  // niente prefissi: un branch con suffisso non passa per lo slug nudo...
+  assert.equal(checkoutIdentityOk({ ...id, branch: 'issue/42-login-3' }, issue, 'issue/42-login-3', expectedBranchesForItem(issue)), false)
+  // ...se non quando il suffisso e' quello registrato alla creazione del worktree
+  assert.equal(checkoutIdentityOk({ ...id, branch: 'issue/42-login-3' }, issue, 'issue/42-login-3', expectedBranchesForItem(issue, 'issue/42-login-3')), true)
+  // le card worktree usano il proprio branch
+  const wt = { kind: 'worktree', repo: 'a/b', branch: 'feat/x', title: 'feat/x' }
+  assert.deepEqual(expectedBranchesForItem(wt), ['feat/x', 'issue/0-feat-x'])
+  assert.equal(checkoutIdentityOk({ ...id, branch: 'feat/x' }, wt, 'feat/x', expectedBranchesForItem(wt)), true)
+  // la PR accetta head e slug derivato
+  const pr = { kind: 'pr', repo: 'a/b', number: 7, title: 'Fix', headRefName: 'feat/x', isCrossRepository: false }
+  assert.deepEqual(expectedBranchesForItem(pr), ['feat/x', 'pr/7-fix'])
+  // card worktree con repo = cartella: nessun confronto col remote
   assert.equal(checkoutIdentityOk({ remote: 'git@gitlab.com:me/git-tasks.git', branch: 'wt-x' }, { repo: 'git-tasks' }, 'wt-x'), true)
-  assert.equal(expectedBranchForItem({ kind: 'pr', headRefName: 'feat/x', isCrossRepository: false }), 'feat/x')
-  assert.equal(expectedBranchForItem({ kind: 'issue', repo: 'a/b', number: 42, title: 'Login' }), 'issue/42-login')
+})
+
+test('remoteMatchesRepo normalises trailing slashes and ssh ports', () => {
+  assert.equal(remoteMatchesRepo('https://github.com/a/b.git', 'a/b'), true)
+  assert.equal(remoteMatchesRepo('https://github.com/a/b/', 'a/b'), true)
+  assert.equal(remoteMatchesRepo('git@github.com:a/b.git', 'A/B'), true)
+  assert.equal(remoteMatchesRepo('ssh://git@github.com:443/a/b.git', 'a/b'), true)
+  assert.equal(remoteMatchesRepo('https://github.com/a/b.git', 'c/d'), false)
+  assert.equal(remoteMatchesRepo('', 'a/b'), false)
+})
+
+test('a write is sent once and never falls back to the API after a shell.exec error', async () => {
+  const sdk = await import('@hermes/plugin-sdk')
+  const orig = sdk.host.request
+  const writes = []
+  sdk.host.request = async (method, params) => {
+    if (method === 'shell.exec') {
+      const cmd = String(params?.command || '')
+      if (cmd === 'true') return { code: 0, stdout: '', stderr: '' }
+      writes.push(cmd)
+      throw new Error('request timed out after 30s: shell.exec')
+    }
+    if (method === 'session.active_list') return { sessions: [{ session_key: 's1', id: 's1', status: 'idle' }] }
+    return {}
+  }
+  loadSourceSettings({ storage: { get: () => ({ mode: 'auto', token: 'tok' }) } })
+  resetShellProbe()
+  try {
+    await assert.rejects(() => runMerge({ kind: 'pr', repo: 'a/b', number: 3 }, 'squash'), /shell\.exec|timed out/)
+    assert.equal(writes.length, 1, 'the merge command must be sent exactly once')
+  } finally {
+    sdk.host.request = orig
+    loadSourceSettings({ storage: { get: () => ({ mode: 'auto', token: '' }) } })
+  }
 })
