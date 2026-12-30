@@ -11,6 +11,7 @@ import {
   readChunksConcurrently, pickLocalClone, parseCloneScanOutput, buildWorktreeCommand, createWorktree, parseWorktreeList, findWorktree,
   resolveWorktreePathForItem, gitBaseCandidates, buildGitStateCommand, parseGitState, gitFlowForState, gitCommitTitle, gitPrBody, buildGitFlowCommands,
   buildCheckoutIdentityCommand, parseCheckoutIdentity, checkoutIdentityOk, expectedBranchesForItem, remoteMatchesRepo, runMerge, runApprove, shellAvailable, resetShellProbe, resetShellSessionCache, loadSourceSettings,
+  buildShBigCommand,
   STORAGE_KEY_REPOS, STORAGE_KEY_CLONE_ROOTS,
 } from '../desktop/plugin.js'
 
@@ -889,4 +890,25 @@ test('buildListScript asks closed issues when the PR state is merged; suffixed s
   assert.ok(s.includes("gh pr list --repo 'a/b' --state merged"))
   const issue = { kind: 'issue', repo: 'a/b', number: 42, title: 'Login fix' }
   assert.equal(findWorktreeForItem([{ branch: 'issue/42-login-fix-review', path: '/r/w' }], issue), null)
+})
+
+test('buildShBigCommand groups semicolon-separated scripts so redirection captures full output', async () => {
+  const { execFileSync } = await import('node:child_process')
+  const { mkdtempSync, readFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const dir = mkdtempSync(join(tmpdir(), 'gt-shbig-'))
+  try {
+    const raw = join(dir, 'out.raw')
+    const hex = join(dir, 'out.hex')
+    const script = 'set -o pipefail; printf "@@R a/b pr\\n"; echo "[1]" || printf "[]\\n"; printf "@@R a/b issue\\n"; echo "[2]" || printf "[]\\n";'
+    const cmd = buildShBigCommand(script, sq(dir), sq(raw), sq(hex))
+    assert.ok(cmd.includes('&& { ') && cmd.includes('; } > '))
+    execFileSync('bash', ['-c', cmd])
+    const got = readFileSync(raw, 'utf8')
+    assert.equal(got, '@@R a/b pr\n[1]\n@@R a/b issue\n[2]\n')
+    assert.ok(readFileSync(hex, 'utf8').trim().length > 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

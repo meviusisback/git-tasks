@@ -71,9 +71,10 @@ export function recordedWorktreeBranch(path, card = '') {
   return String(rec.branch || '')
 }
 export const DEFAULT_CLONE_ROOTS = ['~/repo', '~/repos', '~/src', '~/orca', '~/dev', '~/projects']
-export const BUILD_TAG = 'parchment-20261017-v8'
+export const BUILD_TAG = 'material-minimal-20261230-v1'
 if (typeof console !== 'undefined') console.log('[git-tasks] build ' + BUILD_TAG)
 
+export const UI_STYLE = { fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif' }
 export const MONO_STYLE = { fontFamily: '\u0027JetBrainsMono Nerd Font\u0027, ui-monospace, SFMono-Regular, Menlo, monospace' }
 export const ST_PAGE = { backgroundColor: 'var(--ui-bg-editor)' }
 export const ST_CARD = { backgroundColor: 'var(--ui-bg-elevated)', borderColor: 'var(--ui-stroke-secondary)' }
@@ -82,6 +83,359 @@ export const ST_TEXT = { color: 'var(--ui-text-primary)' }
 export const ST_MUTED = { color: 'var(--ui-text-tertiary)' }
 export const ST_FAINT = { color: 'var(--ui-text-quaternary)' }
 export const ST_ACCENT = { color: 'var(--ui-accent)' }
+
+const GT_STYLE_ID = 'git-tasks-design-system'
+const GT_CSS = `
+.gt-root, .gt-menu, .gt-dialog {
+  --gt-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --gt-ease-m3: cubic-bezier(0.2, 0, 0, 1);
+  --gt-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --gt-surface: var(--ui-bg-editor);
+  --gt-chrome: color-mix(in srgb, var(--ui-bg-editor) 84%, transparent);
+  --gt-card: color-mix(in srgb, var(--ui-bg-elevated) 90%, var(--ui-text-primary) 2.5%);
+  --gt-card-hover: color-mix(in srgb, var(--ui-bg-elevated) 84%, var(--ui-text-primary) 5.5%);
+  --gt-card-ring: color-mix(in srgb, var(--ui-stroke-secondary) 48%, transparent);
+  --gt-tonal: color-mix(in srgb, var(--ui-text-primary) 6%, transparent);
+  --gt-tonal-hover: color-mix(in srgb, var(--ui-text-primary) 11%, transparent);
+  --gt-tonal-active: color-mix(in srgb, var(--ui-text-primary) 15%, transparent);
+  --gt-accent-tonal: color-mix(in srgb, var(--ui-accent) 12%, transparent);
+  --gt-accent-tonal-hover: color-mix(in srgb, var(--ui-accent) 19%, transparent);
+  --gt-divider: color-mix(in srgb, var(--ui-stroke-secondary) 52%, transparent);
+  --gt-ok: #1f9d55;
+  --gt-warn: #c78b14;
+  --gt-danger: #d64550;
+  --gt-info: #3b82f6;
+  --gt-merged: #7c5cdb;
+  --gt-menu-bg: color-mix(in srgb, var(--ui-bg-elevated) 95%, transparent);
+  --gt-menu-shadow: 0 12px 36px -8px rgba(0, 0, 0, 0.2), 0 2px 8px -2px rgba(0, 0, 0, 0.1), 0 0 0 1px color-mix(in srgb, var(--ui-stroke-secondary) 68%, transparent);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: var(--ui-text-primary);
+}
+.gt-mono {
+  font-family: 'JetBrainsMono Nerd Font', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.gt-nums { font-variant-numeric: tabular-nums; }
+
+/* Translucent sticky chrome (Apple §12) */
+.gt-chrome {
+  background-color: var(--gt-chrome);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  border-bottom: 1px solid var(--gt-divider);
+}
+.gt-chrome-bottom {
+  background-color: var(--gt-chrome);
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  border-top: 1px solid var(--gt-divider);
+}
+
+/* Buttons — tactile press feedback (Emil + Apple §1) */
+.gt-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.006em;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms var(--gt-ease-out), background-color 150ms var(--gt-ease-out), color 150ms var(--gt-ease-out), box-shadow 150ms var(--gt-ease-out), opacity 150ms var(--gt-ease-out);
+}
+.gt-btn:active:not(:disabled) { transform: scale(0.96); }
+.gt-btn:disabled { opacity: 0.45; cursor: default; }
+.gt-btn:focus-visible,
+.gt-chip:focus-visible,
+.gt-menu-row:focus-visible,
+.gt-seg-btn:focus-visible,
+.gt-card:focus-visible,
+.gt-icon-btn:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+.gt-btn-primary {
+  background-color: var(--ui-accent);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+.gt-btn-tonal {
+  background-color: var(--gt-accent-tonal);
+  color: var(--ui-accent);
+}
+.gt-btn-secondary {
+  background-color: var(--gt-tonal);
+  color: var(--ui-text-primary);
+}
+.gt-btn-ghost {
+  background-color: transparent;
+  color: var(--ui-text-secondary);
+}
+.gt-btn-danger {
+  background-color: color-mix(in srgb, var(--gt-danger) 13%, transparent);
+  color: var(--gt-danger);
+}
+.gt-btn-icon {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 9999px;
+  background-color: transparent;
+  color: var(--ui-text-tertiary);
+}
+
+/* Hover only on pointer-fine devices (Emil) */
+@media (hover: hover) and (pointer: fine) {
+  .gt-btn-primary:hover:not(:disabled) { filter: brightness(1.07); }
+  .gt-btn-tonal:hover:not(:disabled) { background-color: var(--gt-accent-tonal-hover); }
+  .gt-btn-secondary:hover:not(:disabled) { background-color: var(--gt-tonal-hover); }
+  .gt-btn-ghost:hover:not(:disabled) { background-color: var(--gt-tonal); color: var(--ui-text-primary); }
+  .gt-btn-danger:hover:not(:disabled) { background-color: color-mix(in srgb, var(--gt-danger) 20%, transparent); }
+  .gt-btn-icon:hover:not(:disabled) { background-color: var(--gt-tonal); color: var(--ui-text-primary); }
+  .gt-card:hover { background-color: var(--gt-card-hover); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-accent) 32%, transparent), 0 4px 14px -6px rgba(0, 0, 0, 0.12); }
+  .gt-card:hover .gt-card-more { opacity: 1; }
+  .gt-menu-row:hover:not(:disabled) { background-color: var(--gt-tonal); }
+  .gt-chip:hover:not([data-active="true"]) { background-color: var(--gt-tonal-hover); color: var(--ui-text-primary); }
+  .gt-seg-btn:hover:not([data-active="true"]) { color: var(--ui-text-primary); }
+}
+
+/* Material Design 3 filter chips */
+.gt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  background-color: var(--gt-tonal);
+  color: var(--ui-text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 120ms var(--gt-ease-out), background-color 150ms var(--gt-ease-out), color 150ms var(--gt-ease-out);
+}
+.gt-chip:active { transform: scale(0.95); }
+.gt-chip[data-active="true"] {
+  background-color: var(--gt-accent-tonal);
+  color: var(--ui-accent);
+  font-weight: 600;
+}
+
+/* Sleek pill segmented tabs */
+.gt-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9999px;
+  background-color: var(--gt-tonal);
+}
+.gt-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 8.5px;
+  border: 0;
+  border-radius: 9999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  background-color: transparent;
+  color: var(--ui-text-tertiary);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 120ms var(--gt-ease-out), background-color 160ms var(--gt-ease-out), color 150ms var(--gt-ease-out), box-shadow 160ms var(--gt-ease-out);
+}
+.gt-seg-btn:active { transform: scale(0.96); }
+.gt-seg-btn[data-active="true"] {
+  background-color: var(--ui-bg-elevated);
+  color: var(--ui-text-primary);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 0 0 1px color-mix(in srgb, var(--ui-stroke-secondary) 40%, transparent);
+}
+
+/* Task cards — quiet tonal containers, generous breathing room */
+.gt-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  padding: 12px 14px;
+  background-color: var(--gt-card);
+  box-shadow: 0 0 0 1px var(--gt-card-ring);
+  cursor: pointer;
+  transition: transform 120ms var(--gt-ease-out), background-color 150ms var(--gt-ease-out), box-shadow 160ms var(--gt-ease-out);
+}
+.gt-card:active { transform: scale(0.993); }
+.gt-card-more {
+  opacity: 0.55;
+  transition: opacity 150ms var(--gt-ease-out), background-color 150ms var(--gt-ease-out), transform 120ms var(--gt-ease-out);
+}
+.gt-card-more[data-open="true"] { opacity: 1; background-color: var(--gt-tonal-hover); }
+
+/* Floating menu / popover (M3 Expressive + origin-aware Apple/Emil) */
+.gt-menu {
+  background-color: var(--gt-menu-bg) !important;
+  backdrop-filter: blur(24px) saturate(170%);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  border: 0 !important;
+  border-radius: 16px !important;
+  padding: 6px !important;
+  box-shadow: var(--gt-menu-shadow) !important;
+  transform-origin: var(--radix-popover-content-transform-origin, top right);
+  animation: gt-pop-in 165ms var(--gt-ease-out) both;
+}
+.gt-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background-color: transparent;
+  color: var(--ui-text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--gt-ease-out), transform 100ms var(--gt-ease-out), color 120ms var(--gt-ease-out);
+}
+.gt-menu-row:active:not(:disabled) { transform: scale(0.98); }
+.gt-menu-row:disabled { opacity: 0.45; cursor: default; }
+
+/* Minimal pill search input */
+.gt-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 120px;
+  height: 30px;
+  border-radius: 9999px;
+  background-color: var(--gt-tonal);
+  padding: 0 10px;
+  gap: 7px;
+  transition: background-color 150ms var(--gt-ease-out), box-shadow 150ms var(--gt-ease-out);
+}
+.gt-search-wrap:focus-within {
+  background-color: var(--ui-bg-elevated);
+  box-shadow: 0 0 0 1.5px var(--ui-accent);
+}
+.gt-search-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ui-text-primary);
+  font-size: 12px;
+  font-family: inherit;
+}
+.gt-search-input::placeholder { color: var(--ui-text-quaternary); }
+
+/* Dialogs — M3 Expressive rounded-3xl */
+.gt-dialog {
+  border-radius: 24px !important;
+  border: 0 !important;
+  padding: 22px !important;
+  box-shadow: 0 24px 64px -16px rgba(0, 0, 0, 0.28), 0 0 0 1px color-mix(in srgb, var(--ui-stroke-secondary) 60%, transparent) !important;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", sans-serif !important;
+}
+
+/* Soft form field surface */
+.gt-field {
+  border-radius: 12px !important;
+  border-color: color-mix(in srgb, var(--ui-stroke-secondary) 65%, transparent) !important;
+  background-color: var(--gt-tonal) !important;
+  font-size: 12.5px !important;
+  transition: border-color 140ms var(--gt-ease-out), background-color 140ms var(--gt-ease-out), box-shadow 140ms var(--gt-ease-out);
+}
+.gt-field:focus, .gt-field:focus-within {
+  background-color: var(--ui-bg-elevated) !important;
+  border-color: var(--ui-accent) !important;
+}
+
+/* Subtle keyframes */
+@keyframes gt-pop-in {
+  from { opacity: 0; transform: scale(0.96) translateY(-4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes gt-detail-in {
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes gt-card-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes gt-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.42; }
+}
+.gt-detail-enter { animation: gt-detail-in 210ms var(--gt-ease-out) both; }
+.gt-card-enter { animation: gt-card-in 210ms var(--gt-ease-out) both; }
+.gt-pulse { animation: gt-pulse 2.2s ease-in-out infinite; }
+
+/* Accessibility signals (Apple §14 + Emil) */
+@media (prefers-reduced-motion: reduce) {
+  .gt-btn, .gt-chip, .gt-seg-btn, .gt-card, .gt-menu-row, .gt-card-more { transition: opacity 150ms ease, background-color 150ms ease, color 150ms ease !important; transform: none !important; }
+  .gt-menu, .gt-detail-enter, .gt-card-enter { animation: gt-fade-only 160ms ease both !important; }
+  .gt-pulse { animation: none !important; }
+}
+@keyframes gt-fade-only {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .gt-chrome, .gt-chrome-bottom { background-color: var(--ui-bg-editor) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  .gt-menu { background-color: var(--ui-bg-elevated) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+}
+@media (prefers-contrast: more) {
+  .gt-card { box-shadow: 0 0 0 1px var(--ui-stroke-primary, var(--ui-stroke-secondary)) !important; }
+  .gt-chrome { border-bottom-color: var(--ui-stroke-primary, var(--ui-stroke-secondary)) !important; }
+  .gt-menu { box-shadow: 0 0 0 1.5px var(--ui-stroke-primary, var(--ui-stroke-secondary)) !important; }
+}
+`
+
+function ensureStyles() {
+  try {
+    if (typeof document === 'undefined' || !document.head) return
+    let el = document.getElementById(GT_STYLE_ID)
+    if (!el) {
+      el = document.createElement('style')
+      el.id = GT_STYLE_ID
+      document.head.appendChild(el)
+    }
+    if (el.textContent !== GT_CSS) el.textContent = GT_CSS
+  } catch {}
+}
+
+function formatFullDate(value) {
+  const ms = Date.parse(value || '')
+  if (!Number.isFinite(ms)) return ''
+  try { return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ms)) } catch { return String(value || '') }
+}
+
+function formatShortDate(value) {
+  const ms = Date.parse(value || '')
+  if (!Number.isFinite(ms)) return '—'
+  const age = formatTaskAge(value)
+  if (Date.now() - ms < 7 * 86400000 && age) return `${age} ago`
+  try { return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(ms)) } catch { return age || '—' }
+}
 
 // Registry areas as string literals: works even if a host build omits named exports.
 export const ROUTES_AREA_LIT = 'routes'
@@ -403,9 +757,9 @@ export function sessionPresence(row) {
 }
 
 export const SESSION_DOT_FILL = {
-  working: '#a6e3a1',
-  waiting: '#f9e2af',
-  starting: '#89b4fa',
+  working: '#1f9d55',
+  waiting: '#c78b14',
+  starting: '#3b82f6',
   idle: 'var(--ui-text-quaternary)',
 }
 
@@ -1252,13 +1606,18 @@ export function decodeHexDump(hexStr) {
   return new TextDecoder('utf-8').decode(Uint8Array.from(bytes))
 }
 
+export function buildShBigCommand(cmd, dir, raw, hex) {
+  const body = String(cmd || '').trim().replace(/;+\s*$/, '')
+  return `mkdir -p ${dir} && { ${body}; } > ${raw} && od -An -v -tx1 ${raw} > ${hex}`
+}
+
 async function shBig(cmd) {
   const tag = `gittasks.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
   const dir = SCRATCH_DIR_SH
   const raw = scratchPath(`${tag}.raw`)
   const hex = scratchPath(`${tag}.hex`)
   try {
-    await sh(`mkdir -p ${dir} && ${cmd} > ${raw} && od -An -v -tx1 ${raw} > ${hex}`)
+    await sh(buildShBigCommand(cmd, dir, raw, hex))
     const byteLength = Number(await sh(`wc -c < ${hex}`))
     const out = await readChunksConcurrently(byteLength, off => sh(`tail -c +${off} ${hex} | head -c 3800`))
     return decodeHexDump(out)
@@ -1402,6 +1761,13 @@ export async function fetchRepoItems(repos, opts = {}) {
   return withApiFallback(() => fetchRepoItemsGh(repos, opts), () => fetchRepoItemsApi(repos, opts))
 }
 
+function notifyRepoFailures(failed) {
+  if (!failed.length) return
+  const first = errorText(failed[0].reason)
+  try { if (typeof console !== 'undefined') console.error('[git-tasks] repo load failed:', failed.map(f => errorText(f.reason))) } catch {}
+  host.notify?.({ kind: 'error', message: `${failed.length} repo(s) failed to load; showing the rest.${first ? ` (${first})` : ''}` })
+}
+
 export async function fetchRepoItemsGh(repos, opts = {}) {
   const normalized = Array.isArray(repos) ? repos : (typeof repos === 'string' ? repos.split('\n') : [])
   const list = parseRepoList(normalized)
@@ -1412,15 +1778,13 @@ export async function fetchRepoItemsGh(repos, opts = {}) {
       const rows = await ghJson(`${GH} pr list --repo ${sq(r)} --search "review:changes-requested" --state open --limit ${limit} --json ${PR_FIELDS}`)
       return (Array.isArray(rows) ? rows : []).map(row => prRowToItem(r, row, 'pr'))
     }))
-    const failed = settled.filter(r => r.status === 'rejected')
-    if (failed.length) host.notify?.({ kind: 'error', message: `${failed.length} repo(s) failed to load; showing the rest.` })
+    notifyRepoFailures(settled.filter(r => r.status === 'rejected'))
     return settled.filter(r => r.status === 'fulfilled').flatMap(r => r.value)
   }
   // Ogni repo e indipendente: tutti in parallelo, ordine conservato; uno rotto non affonda gli altri.
   // Il listato esce su shBig: shell.exec taglia lo stdout agli ultimi 4000 caratteri.
   const settled = await Promise.allSettled(list.map(r => shBig(buildListScript([r], { ...opts, limit: opts.limit || 15 }))))
-  const failed = settled.filter(r => r.status === 'rejected')
-  if (failed.length) host.notify?.({ kind: 'error', message: `${failed.length} repo(s) failed to load; showing the rest.` })
+  notifyRepoFailures(settled.filter(r => r.status === 'rejected'))
   return settled.filter(r => r.status === 'fulfilled').flatMap(r => parseListOutput(r.value))
 }
 
@@ -1917,11 +2281,41 @@ function useLinkedSessions() {
 function SessionDot({ presence }) {
   if (!presence) return null
   const fill = presence.tone === 'gone' ? 'var(--ui-text-quaternary)' : (SESSION_DOT_FILL[presence.tone] || 'var(--ui-text-quaternary)')
-  return jsxs('span', { className: 'inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px', title: presence.label,
-    style: { backgroundColor: `color-mix(in srgb, ${fill} 20%, transparent)` }, children: [
-    jsx('span', { style: { width: 7, height: 7, borderRadius: 9999, backgroundColor: fill, display: 'inline-block', flexShrink: 0 } }),
-    jsx('span', { className: 'text-[10px]', style: ST_MUTED, children: presence.label }),
-  ] })
+  const short = presence.tone === 'working' ? 'Working' : presence.tone === 'waiting' ? 'Waiting' : presence.tone === 'starting' ? 'Starting' : presence.tone === 'gone' ? 'Ended' : 'Idle'
+  return jsxs('span', {
+    className: 'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-medium',
+    title: presence.label,
+    style: { backgroundColor: `color-mix(in srgb, ${fill} 14%, transparent)`, color: presence.tone === 'idle' || presence.tone === 'gone' ? 'var(--ui-text-tertiary)' : fill },
+    children: [
+      jsx('span', {
+        className: presence.tone === 'working' ? 'gt-pulse' : '',
+        style: { width: 6, height: 6, borderRadius: 9999, backgroundColor: fill, display: 'inline-block', flexShrink: 0 },
+      }),
+      short,
+    ],
+  })
+}
+
+function StatusGlyph({ item, size = '0.9rem' }) {
+  const isPr = item?.kind === 'pr'
+  const isWt = item?.kind === 'worktree'
+  const name = isWt ? 'git-branch' : isPr ? (item?.state === 'MERGED' ? 'git-merge' : 'git-pull-request') : (item?.state === 'CLOSED' ? 'issue-closed' : 'issue-opened')
+  const color = isWt ? 'var(--gt-info)' : item?.isDraft ? 'var(--ui-text-tertiary)' : item?.state === 'MERGED' ? 'var(--gt-merged)' : item?.state === 'CLOSED' ? 'var(--ui-text-quaternary)' : 'var(--gt-ok)'
+  return jsx(Codicon, { name, size, style: { color, flexShrink: 0 } })
+}
+
+function SegTabs({ value, onChange, options, ariaLabel }) {
+  return jsx('div', {
+    role: 'tablist', 'aria-label': ariaLabel,
+    className: 'gt-seg shrink-0',
+    children: (options || []).map(opt => jsx('button', {
+      key: opt.id, type: 'button', role: 'tab', 'aria-selected': value === opt.id,
+      'data-active': value === opt.id ? 'true' : 'false',
+      className: 'gt-seg-btn',
+      onClick: () => onChange(opt.id),
+      children: opt.label,
+    })),
+  })
 }
 
 function useMenuNav(count, pick) {
@@ -1947,8 +2341,11 @@ function SkillPicker({ value, onChange, label }) {
   const pickSkill = i => { const n = matches[i]; if (n == null) return; onChange(n); setOpen(false) }
   const nav = useMenuNav(matches.length, pickSkill)
   const ensure = () => { if (skills === null) { listSkills().then(setSkills).catch(() => { setDiscFailed(true); setSkills([]) }) } }
-  return jsxs('div', { className: 'flex flex-col gap-1', children: [
-    jsx('span', { className: 'text-[10px] font-semibold', style: ST_MUTED, children: `${label || 'Skill on start (optional)'}${Array.isArray(skills) ? ` — ${skills.length} loaded` : ''}` }),
+  return jsxs('div', { className: 'flex flex-col gap-1.5', children: [
+    jsxs('div', { className: 'flex items-center justify-between', children: [
+      jsx('span', { className: 'text-[12px] font-medium', style: { color: 'var(--ui-text-secondary)' }, children: label || 'Skill on start' }),
+      jsx('span', { className: 'gt-nums text-[11px]', style: ST_FAINT, children: Array.isArray(skills) ? `${skills.length} available` : 'Optional' }),
+    ] }),
     jsxs('div', { ref: wrapRef, className: 'relative',
       onClickCapture: e => {
         if (wrapRef.current) setPopWidth(wrapRef.current.getBoundingClientRect().width)
@@ -1957,21 +2354,21 @@ function SkillPicker({ value, onChange, label }) {
       jsx(Popover, { open, onOpenChange: setOpen, children: [
         jsx(PopoverTrigger, { asChild: true, children:
           jsxs('div', { className: 'relative', children: [
-            jsx(Input, { value: value || '', placeholder: 'type to search skills…', className: 'h-7 w-full pr-8 text-[11px]',
+            jsx(Input, { value: value || '', placeholder: 'Search skills…', className: 'gt-field h-9 w-full pr-9',
               onChange: e => { onChange(e.target.value); ensure(); setOpen(true) },
               onFocus: () => ensure(), onKeyDown: nav.onKeyDown }),
             jsx('button', { type: 'button', 'data-chev': true, 'aria-label': 'Browse skills',
               className: 'absolute top-0 right-0 bottom-0 flex items-center px-3',
               style: { color: 'var(--ui-text-tertiary)' },
               onClick: () => ensure(),
-              children: jsx(Codicon, { name: 'chevron-down', size: '1rem', className: 'opacity-60' }) }),
+              children: jsx(Codicon, { name: 'chevron-down', size: '0.9rem', className: 'opacity-70' }) }),
           ] }) }),
-        open ? jsx(PopoverContent, { variant: 'menu', align: 'start', side: 'bottom', sideOffset: 4,
-          style: { width: popWidth || 240, padding: 4 }, onOpenAutoFocus: e => e.preventDefault(), children:
+        open ? jsx(PopoverContent, { variant: 'menu', align: 'start', side: 'bottom', sideOffset: 6,
+          className: 'gt-menu', style: { width: popWidth || 260 }, onOpenAutoFocus: e => e.preventDefault(), children:
           matches.length ? jsxs('div', { className: 'flex max-h-60 flex-col gap-0.5 overflow-auto', children: matches.map((n, i) =>
-            jsx('button', { type: 'button', key: n, className: 'block w-full rounded-md px-2 py-1 text-left text-[11px] hover:bg-(--ui-bg-tertiary)', style: i === nav.hi ? { ...ST_TEXT, backgroundColor: 'var(--ui-bg-tertiary)' } : ST_TEXT,
+            jsx('button', { type: 'button', key: n, className: 'gt-menu-row', style: i === nav.hi ? { backgroundColor: 'var(--gt-tonal)' } : undefined,
               onMouseEnter: () => nav.setHi(i), onMouseDown: e => { e.preventDefault(); pickSkill(i) }, onClick: () => pickSkill(i), onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickSkill(i) } }, tabIndex: 0, children: n })) })
-          : jsx('div', { className: 'px-2 py-1 text-[10px]', style: ST_FAINT, children: skills === null ? 'Loading skills…' : (discFailed ? 'Skill list unavailable (shell down) — type the name manually.' : (q ? 'No matching skills.' : 'No skills found.')) }) }) : null,
+          : jsx('div', { className: 'px-3 py-2 text-[12px]', style: ST_FAINT, children: skills === null ? 'Loading skills…' : (discFailed ? 'Unavailable (shell down) — type a name.' : (q ? 'No matching skills' : 'No skills found')) }) }) : null,
       ] }),
     ] }),
   ] })
@@ -1988,8 +2385,11 @@ function ModelPicker({ value, onChange }) {
   const matches = open ? (models || []).filter(m => skillMatchesQuery(m.label, text)).slice(0, 8) : []
   const pickModel = i => { const n = matches[i]; if (n == null) return; onChange(n); setText(''); setOpen(false) }
   const nav = useMenuNav(matches.length, pickModel)
-  return jsxs('div', { className: 'flex flex-col gap-1', children: [
-    jsx('span', { className: 'text-[10px] font-semibold', style: ST_MUTED, children: `Model (optional)${Array.isArray(models) ? ` — ${models.length} loaded` : ''}` }),
+  return jsxs('div', { className: 'flex flex-col gap-1.5', children: [
+    jsxs('div', { className: 'flex items-center justify-between', children: [
+      jsx('span', { className: 'text-[12px] font-medium', style: { color: 'var(--ui-text-secondary)' }, children: 'Model' }),
+      jsx('span', { className: 'gt-nums text-[11px]', style: ST_FAINT, children: Array.isArray(models) ? `${models.length} available` : 'Optional' }),
+    ] }),
     jsxs('div', { ref: wrapRef, className: 'relative',
       onClickCapture: e => {
         if (wrapRef.current) setPopWidth(wrapRef.current.getBoundingClientRect().width)
@@ -1998,24 +2398,24 @@ function ModelPicker({ value, onChange }) {
       jsx(Popover, { open, onOpenChange: setOpen, children: [
         jsx(PopoverTrigger, { asChild: true, children:
           jsxs('div', { className: 'relative', children: [
-            jsx(Input, { value: shown, placeholder: 'type to search models…', className: 'h-7 w-full pr-8 text-[11px]',
+            jsx(Input, { value: shown, placeholder: 'Default model', className: 'gt-field h-9 w-full pr-9',
               onChange: e => { setText(e.target.value); ensure(); setOpen(true) },
               onFocus: () => ensure(), onKeyDown: nav.onKeyDown }),
             jsx('button', { type: 'button', 'data-chev': true, 'aria-label': 'Browse models',
               className: 'absolute top-0 right-0 bottom-0 flex items-center px-3',
               style: { color: 'var(--ui-text-tertiary)' },
               onClick: () => { ensure(); setOpen(o => !o) },
-              children: jsx(Codicon, { name: 'chevron-down', size: '1rem', className: 'opacity-60' }) }),
+              children: jsx(Codicon, { name: 'chevron-down', size: '0.9rem', className: 'opacity-70' }) }),
           ] }) }),
-        open ? jsx(PopoverContent, { variant: 'menu', align: 'start', side: 'bottom', sideOffset: 4,
-          style: { width: popWidth || 240, padding: 4 }, onOpenAutoFocus: e => e.preventDefault(), children:
+        open ? jsx(PopoverContent, { variant: 'menu', align: 'start', side: 'bottom', sideOffset: 6,
+          className: 'gt-menu', style: { width: popWidth || 260 }, onOpenAutoFocus: e => e.preventDefault(), children:
           matches.length ? jsxs('div', { className: 'flex max-h-60 flex-col gap-0.5 overflow-auto', children: matches.map((n, i) =>
-            jsx('button', { type: 'button', key: `${n.provider || ''}|${n.model}`, className: 'block w-full rounded-md px-2 py-1 text-left text-[11px] hover:bg-(--ui-bg-tertiary)', style: i === nav.hi ? { ...ST_TEXT, backgroundColor: 'var(--ui-bg-tertiary)' } : ST_TEXT,
+            jsx('button', { type: 'button', key: `${n.provider || ''}|${n.model}`, className: 'gt-menu-row', style: i === nav.hi ? { backgroundColor: 'var(--gt-tonal)' } : undefined,
               onMouseEnter: () => nav.setHi(i),
               onMouseDown: e => { e.preventDefault(); pickModel(i) },
               onClick: () => pickModel(i),
               onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickModel(i) } }, tabIndex: 0, children: n.label })) })
-          : jsx('div', { className: 'px-2 py-1 text-[10px]', style: ST_FAINT, children: models === null ? 'Loading models…' : (text ? 'No matching models.' : 'No models found.') }) }) : null,
+          : jsx('div', { className: 'px-3 py-2 text-[12px]', style: ST_FAINT, children: models === null ? 'Loading models…' : (text ? 'No matching models' : 'No models found') }) }) : null,
       ] }),
     ] }),
   ] })
@@ -2037,19 +2437,19 @@ function FilterCombo({ value, onChange, options, placeholder }) {
       jsx(Popover, { open, onOpenChange: setOpen, children: [
         jsx(PopoverTrigger, { asChild: true, children:
           jsxs('div', { className: 'relative', children: [
-            jsx(Input, { value: value || '', placeholder: placeholder || 'type to search…', className: 'h-7 w-full pr-8 text-[11px]',
+            jsx(Input, { value: value || '', placeholder: placeholder || 'Search…', className: 'gt-field h-9 w-full pr-9',
               onChange: e => { onChange(e.target.value); setOpen(true) }, onKeyDown: nav.onKeyDown }),
             jsx('button', { type: 'button', 'data-chev': true, 'aria-label': 'Browse options',
               className: 'absolute top-0 right-0 bottom-0 flex items-center px-3',
               style: { color: 'var(--ui-text-tertiary)' },
-              children: jsx(Codicon, { name: 'chevron-down', size: '1rem', className: 'opacity-60' }) }),
+              children: jsx(Codicon, { name: 'chevron-down', size: '0.9rem', className: 'opacity-70' }) }),
           ] }) }),
-        open ? jsx(PopoverContent, { variant: 'menu', align: 'start', side: 'bottom', sideOffset: 4,
-          style: { width: popWidth || 240, padding: 4 }, onOpenAutoFocus: e => e.preventDefault(), children:
+        open ? jsx(PopoverContent, { variant: 'menu', align: 'start', side: 'bottom', sideOffset: 6,
+          className: 'gt-menu', style: { width: popWidth || 260 }, onOpenAutoFocus: e => e.preventDefault(), children:
           matches.length ? jsxs('div', { className: 'flex max-h-60 flex-col gap-0.5 overflow-auto', children: matches.map((n, i) =>
-            jsx('button', { type: 'button', key: n, className: 'block w-full rounded-md px-2 py-1 text-left text-[11px] hover:bg-(--ui-bg-tertiary)', style: i === nav.hi ? { ...ST_TEXT, backgroundColor: 'var(--ui-bg-tertiary)' } : ST_TEXT,
+            jsx('button', { type: 'button', key: n, className: 'gt-menu-row', style: i === nav.hi ? { backgroundColor: 'var(--gt-tonal)' } : undefined,
               onMouseEnter: () => nav.setHi(i), onMouseDown: e => { e.preventDefault(); pickOpt(i) }, onClick: () => pickOpt(i), onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickOpt(i) } }, tabIndex: 0, children: n })) })
-          : jsx('div', { className: 'px-2 py-1 text-[10px]', style: ST_FAINT, children: 'No matching repositories.' }) }) : null,
+          : jsx('div', { className: 'px-3 py-2 text-[12px]', style: ST_FAINT, children: 'No matching repositories' }) }) : null,
       ] }),
     ] }),
   ] })
@@ -2069,35 +2469,28 @@ function useRepoItems() {
   })
 }
 
-function PBtn({ kind = 'secondary', className = '', style, disabled, onMouseEnter, onMouseLeave, ...props }) {
-  const [hov, setHov] = useState(false)
-  const pal = kind === 'primary'
-    ? { backgroundColor: 'var(--ui-accent)', color: '#ffffff', borderColor: 'transparent' }
-    : kind === 'icon'
-    ? { backgroundColor: hov ? 'var(--ui-bg-tertiary)' : 'transparent', color: hov ? 'var(--ui-accent)' : 'var(--ui-text-tertiary)', borderColor: 'transparent' }
-    : { backgroundColor: hov ? 'var(--ui-bg-tertiary)' : 'transparent', color: 'var(--ui-text-primary)', borderColor: 'var(--ui-stroke-secondary)' }
+function PBtn({ kind = 'secondary', size = 'md', className = '', style, disabled, ...props }) {
+  const variant = kind === 'primary' ? 'gt-btn-primary'
+    : kind === 'tonal' ? 'gt-btn-tonal'
+    : kind === 'ghost' ? 'gt-btn-ghost'
+    : kind === 'danger' ? 'gt-btn-danger'
+    : kind === 'icon' ? 'gt-btn-icon'
+    : 'gt-btn-secondary'
+  const sizing = kind === 'icon' ? '' : size === 'sm' ? 'h-7 px-2.5 text-[11.5px]' : 'h-8 px-3.5 text-[12px]'
   return jsx('button', {
     type: 'button', ...props, disabled,
-    onMouseEnter: e => { setHov(true); if (onMouseEnter) onMouseEnter(e) },
-    onMouseLeave: e => { setHov(false); if (onMouseLeave) onMouseLeave(e) },
-    className: cn('px-3 py-1.5 text-[11px] font-semibold', className),
-    style: {
-      borderRadius: 8, borderWidth: 1, borderStyle: 'solid', cursor: disabled ? 'default' : 'pointer',
-      opacity: disabled ? 0.5 : 1, filter: hov && !disabled ? 'brightness(1.12)' : 'none',
-      boxShadow: kind === 'primary' ? '0 1px 2px rgba(0,0,0,0.25)' : 'none',
-      ...pal, ...(style || {}),
-    },
+    className: cn('gt-btn', variant, sizing, className),
+    style: style || undefined,
   })
 }
 
-function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
+function StartWorktreeButton({ item, linkedSid, knownWorktrees, prominent = false, externalDialog = null, onExternalDialogChange = null }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [existingPath, setExistingPath] = useState(null)
   const [checked, setChecked] = useState(false)
   const [cloneRoot, setCloneRoot] = useState(null)
-  const [dialog, setDialog] = useState(null)
-  const [menu, setMenu] = useState(false)
+  const [internalDialog, setInternalDialog] = useState(null)
   const [profiles, setProfiles] = useState(null)
   const [profile, setProfile] = useState('')
   const [targetRoot, setTargetRoot] = useState('')
@@ -2109,6 +2502,11 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
   const liveRows = useLiveRows()
   const creatingRef = useRef(false)
   const roots = useValue($cloneRoots)
+  const dialog = externalDialog !== null ? externalDialog : internalDialog
+  const setDialog = next => {
+    setInternalDialog(next)
+    if (onExternalDialogChange) onExternalDialogChange(next)
+  }
   useEffect(() => {
     let cancelled = false
     async function check() {
@@ -2130,6 +2528,14 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
     void check()
     return () => { cancelled = true }
   }, [item.repo, item.number, item.title, knownWorktrees])
+  useEffect(() => {
+    if (dialog === 'worktree' && profiles === null) {
+      listProfiles().then(setProfiles, () => setProfiles([]))
+    }
+    if (dialog === 'worktree' && !targetRoot) {
+      setTargetRoot((roots && roots[0]) || '~/repo')
+    }
+  }, [dialog])
   const fail = (error, done) => {
     const msg = String(error?.message || error)
     setErr(msg)
@@ -2156,13 +2562,11 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
   const openSetup = async (e, which) => {
     if (e) e.stopPropagation()
     setErr('')
-    setMenu(false)
     setDialog(which || 'worktree')
     if (profiles === null) {
       try { setProfiles(await listProfiles()) } catch { setProfiles([]) }
     }
     if (!targetRoot) setTargetRoot((roots && roots[0]) || '~/repo')
-
   }
   const openExisting = async () => {
     if (creatingRef.current) return
@@ -2247,8 +2651,6 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
       const root = cloneRoot || pickLocalClone(clones, item.repo)
       if (!root) throw new Error('Clone not found. Use the clone option below.')
       const branch = deriveBranchName(item)
-      // Solo un worktree vero elencato da git: una cartella sotto .worktrees
-      // creata a mano non e' un worktree (git risalirebbe al clone principale).
       const existing = findWorktreeForItem(await listWorktrees(root), item)
       const path = existing || await createWorktree(root, branch, baseRef, itemKey(item))
       const already = !!existing
@@ -2282,7 +2684,6 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
         const root = expandRoot(manualPath)
         const yes = await sh(`[ -d ${sq(root)} ] && echo yes || echo no`)
         if (yes !== 'yes') throw new Error(`Folder not found: ${manualPath}`)
-        // La cartella incollata deve essere una copia di questo repo, non di un altro.
         const ident = parseCheckoutIdentity(await sh(buildCheckoutIdentityCommand(root)))
         if (!remoteMatchesRepo(ident.remote, item.repo)) {
           const got = remoteToRepo(normalizeRemoteUrl(ident.remote)) || ident.remote || 'not a git checkout'
@@ -2317,8 +2718,8 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
     creatingRef.current = false
   }
   const profileSelect = jsx(Select, { value: profile, onValueChange: setProfile, children: [
-    jsx(SelectTrigger, { className: 'h-7 text-[11px]', children: jsx(SelectValue, { placeholder: 'Bot profile (default)' }) }),
-    jsxs(SelectContent, { children: [
+    jsx(SelectTrigger, { className: 'gt-field h-9', children: jsx(SelectValue, { placeholder: 'Default profile' }) }),
+    jsxs(SelectContent, { className: 'gt-menu', children: [
       jsx(SelectItem, { value: '', children: 'Default profile' }),
       ...((profiles || []).map(p => jsx(SelectItem, { value: p, children: p }, p))),
     ] }),
@@ -2328,106 +2729,120 @@ function StartWorktreeButton({ item, linkedSid, knownWorktrees }) {
   const startLabel = `Start ${kindLabel} worktree`
   const createLabel = `Create ${kindLabel} worktree`
   const goLabel = `Go to ${kindLabel} worktree`
-  return jsxs('div', { className: 'flex flex-col gap-1', onClick: e => e.stopPropagation(), style: { visibility: checked || busy ? 'visible' : 'hidden' }, children: [
-    jsxs('div', { className: 'flex items-stretch', children: [
-      jsx(PBtn, {
-        kind: 'primary', className: 'flex-1', disabled: busy || !checked,
+  const shortLabel = existingPath ? `Open ${kindLabel}` : (prominent ? startLabel : `Start ${kindLabel}`)
+  const btnKind = prominent ? 'primary' : (existingPath || linkedSid ? 'tonal' : 'secondary')
+  return jsxs('div', {
+    className: 'inline-flex shrink-0 items-center gap-1',
+    onClick: e => e.stopPropagation(),
+    style: { visibility: checked || busy ? 'visible' : 'hidden' },
+    children: [
+      jsxs(PBtn, {
+        kind: btnKind, size: prominent ? 'md' : 'sm', disabled: busy || !checked,
+        'aria-label': existingPath ? goLabel : startLabel,
+        title: existingPath ? goLabel : startLabel,
         onClick: async e => { e.stopPropagation(); if (existingPath && !setup) await openExisting(); else await openSetup(e, 'worktree') },
-        style: { borderTopRightRadius: 0, borderBottomRightRadius: 0 },
-        children: busy ? 'Working...' : (!checked ? '…' : (existingPath ? goLabel : startLabel)),
+        children: [
+          busy ? jsx(Codicon, { name: 'loading~spin', size: '0.8rem' }) : (existingPath ? jsx(Codicon, { name: 'arrow-right', size: '0.8rem' }) : null),
+          jsx('span', { children: busy ? 'Working…' : (!checked ? '…' : shortLabel) }),
+        ],
       }),
-      (!existingPath) ? jsx(PBtn, {
-        kind: 'primary', className: 'flex items-center justify-center border-l border-white/20 px-2', disabled: busy, 'aria-label': 'More actions',
-        onClick: e => { e.stopPropagation(); setErr(''); setMenu(m => !m) },
-        style: { borderTopLeftRadius: 0, borderBottomLeftRadius: 0 },
-        children: jsx('span', { style: { display: 'inline-flex', alignItems: 'center', lineHeight: 1, transform: menu ? 'rotate(180deg)' : 'none', transition: 'transform 0.15s ease' }, children: jsx(Codicon, { name: 'chevron-down' }) }),
+      (linkedSid && !existingPath && !dialog && prominent) ? jsx(PBtn, {
+        kind: 'secondary', size: 'md', disabled: busy,
+        onClick: async e => { e.stopPropagation(); try { await host.openSession(linkedSid, openSessionOptions(linkedSid)) } catch (err) { host.notify?.({ kind: 'error', message: String(err?.message || err) }) } },
+        children: 'Go to session',
       }) : null,
-    ]}),
-    (menu && !existingPath) ? jsxs('div', { className: 'flex flex-col gap-1 rounded-xl border p-1.5', style: ST_DEEP, children: [
-      jsx('button', { type: 'button', className: 'rounded-lg px-2 py-1 text-left text-[11px] font-semibold hover:bg-(--ui-bg-tertiary)', style: ST_TEXT, onClick: e => openSetup(e, 'worktree'), children: `${startLabel}…` }),
-      jsx('button', { type: 'button', className: 'rounded-lg px-2 py-1 text-left text-[11px] font-semibold hover:bg-(--ui-bg-tertiary)', style: ST_TEXT, onClick: e => openSetup(e, 'link'), children: 'Link an open session…' }),
-    ] }) : null,
-    (linkedSid && !existingPath && !dialog) ? jsx(PBtn, {
-      kind: 'secondary', disabled: busy,
-      onClick: async e => { e.stopPropagation(); try { await host.openSession(linkedSid, openSessionOptions(linkedSid)) } catch (err) { host.notify?.({ kind: 'error', message: String(err?.message || err) }) } },
-      children: 'Go to session',
-    }) : null,
-    (setup && !existingPath) ? jsx(Dialog, { open: true, onOpenChange: o => { if (!o) setDialog(null) }, children:
-      jsx(DialogContent, { onClick: e => e.stopPropagation(), className: 'max-w-md', style: MONO_STYLE, children: [
-      jsx(DialogHeader, { children: jsx(DialogTitle, { children: dialog === 'worktree' ? `${startLabel} — ${itemRef(item)}` : `Link a session — ${itemRef(item)}` }) }),
-      (dialog === 'worktree') ? jsxs('div', { className: 'flex flex-col gap-1.5', children: [
-      jsx('span', { className: 'text-[10px] font-semibold', style: ST_MUTED, children: 'Bot profile' }),
-      profileSelect,
-      jsx('span', { className: 'text-[10px] font-semibold', style: ST_MUTED, children: 'Start from' }),
-      jsxs(Select, { value: baseRef, onValueChange: setBaseRef, children: [
-        jsx(SelectTrigger, { className: 'h-7 text-[11px]', children: jsx(SelectValue, { placeholder: 'Branch' }) }),
-        jsxs(SelectContent, { children: [
-          jsx(SelectItem, { value: '', children: 'Default branch' }),
-          jsx(SelectItem, { value: 'origin/main', children: 'origin/main' }),
-          (item.kind === 'pr' && item.headRefName && !item.isCrossRepository) ? jsx(SelectItem, { value: item.headRefName, children: `PR branch (${item.headRefName})` }) : null,
-        ] }),
-      ] }),
-      jsx('span', { className: 'text-[10px]', style: ST_FAINT, children: item.kind === 'pr' ? 'Creates a PR worktree from the selected ref.' : 'Creates an issue branch worktree from the selected ref.' }),
-      cloneRoot ? jsxs('div', { className: 'flex flex-col gap-1', children: [
-        jsx('span', { className: 'text-[10px] break-words', style: ST_MUTED, children: `Worktree in ${cloneRoot}` }),
-                jsx(SkillPicker, { value: skillName, onChange: setSkillName }),
-        jsx(ModelPicker, { value: modelSel, onChange: setModelSel }),
-        jsx(PBtn, { kind: 'primary', disabled: busy, onClick: confirmNew, children: createLabel }),
-      ] }) : jsxs('div', { className: 'flex flex-col gap-1', children: [
-        jsx('span', { className: 'text-[10px] break-words', style: ST_MUTED, children: `No local clone of ${item.repo}. Clone into:` }),
-        jsxs(Select, { value: targetRoot, onValueChange: setTargetRoot, children: [
-          jsx(SelectTrigger, { className: 'h-7 text-[11px]', children: jsx(SelectValue, { placeholder: 'Folder' }) }),
-          jsxs(SelectContent, { children: (roots || []).map(r => jsx(SelectItem, { value: r, children: r }, r)) }),
-        ] }),
-        jsx('span', { className: 'text-[10px] break-words', style: ST_FAINT, children: targetRoot ? `${targetRoot}/${item.repo.split('/')[1]}` : '' }),
-        jsx(Input, { value: exactPath, onChange: e => setExactPath(e.target.value), placeholder: 'Or paste the exact local path, if already cloned…', className: 'h-7 w-full rounded-md border px-3 text-[11px]', style: { ...ST_CARD, ...ST_TEXT } }),
-        jsx(PBtn, { kind: 'primary', disabled: busy || (!targetRoot && !exactPath.trim()), onClick: cloneAndStart, children: `Clone & start ${kindLabel} worktree` }),
-        jsx('span', { className: 'text-[10px]', style: ST_FAINT, children: 'Add folders in Settings → Clone folders.' }),
-      ] }),
-      jsx(PBtn, { kind: 'secondary', onClick: () => setDialog(null), children: 'Close' }),
-    ] })
-    : jsxs('div', { className: 'flex flex-col gap-1.5', children: [
-      jsx('span', { className: 'text-[10px] font-semibold', style: ST_MUTED, children: 'Link an open session' }),
-        jsxs(Select, { value: linkSid, onValueChange: setLinkSid, children: [
-          jsx(SelectTrigger, { className: 'h-7 text-[11px]', children: jsx(SelectValue, { placeholder: 'Pick session' }) }),
-          jsxs(SelectContent, { children: liveRows.map(r => jsx(SelectItem, { value: r.session_key || r.id, children: String(r.title || r.session_key || r.id).slice(0, 60) }, r.session_key || r.id)) }),
-        ] }),
-        jsx(PBtn, { kind: 'secondary', disabled: busy || !linkSid, onClick: linkSession, children: 'Link session' }),
-      ] }),
-      ] }) }) : null,
-    err ? jsx('div', { className: 'text-[10px] text-(--ui-text-quaternary)', children: err }) : null,
-  ] })
+      (setup && (dialog === 'link' || !existingPath)) ? jsx(Dialog, { open: true, onOpenChange: o => { if (!o) setDialog(null) }, children:
+        jsx(DialogContent, { onClick: e => e.stopPropagation(), className: 'gt-dialog max-w-md', children: [
+          jsx(DialogHeader, { children: jsxs(DialogTitle, { className: 'flex flex-col gap-0.5 text-[16px] font-semibold tracking-[-0.015em]', children: [
+            jsx('span', { children: dialog === 'worktree' ? startLabel : 'Link an open session' }),
+            jsx('span', { className: 'gt-mono text-[11.5px] font-normal', style: ST_MUTED, children: itemRef(item) }),
+          ] }) }),
+          (dialog === 'worktree') ? jsxs('div', { className: 'mt-1 flex flex-col gap-3', children: [
+            jsxs('div', { className: 'grid grid-cols-2 gap-2.5', children: [
+              jsxs('div', { className: 'flex flex-col gap-1.5', children: [
+                jsx('span', { className: 'text-[12px] font-medium', style: { color: 'var(--ui-text-secondary)' }, children: 'Profile' }),
+                profileSelect,
+              ] }),
+              jsxs('div', { className: 'flex flex-col gap-1.5', children: [
+                jsx('span', { className: 'text-[12px] font-medium', style: { color: 'var(--ui-text-secondary)' }, children: 'Start from' }),
+                jsxs(Select, { value: baseRef, onValueChange: setBaseRef, children: [
+                  jsx(SelectTrigger, { className: 'gt-field h-9', children: jsx(SelectValue, { placeholder: 'Default branch' }) }),
+                  jsxs(SelectContent, { className: 'gt-menu', children: [
+                    jsx(SelectItem, { value: '', children: 'Default branch' }),
+                    jsx(SelectItem, { value: 'origin/main', children: 'origin/main' }),
+                    (item.kind === 'pr' && item.headRefName && !item.isCrossRepository) ? jsx(SelectItem, { value: item.headRefName, children: `PR: ${item.headRefName}` }) : null,
+                  ] }),
+                ] }),
+              ] }),
+            ] }),
+            cloneRoot ? jsxs('div', { className: 'flex flex-col gap-3', children: [
+              jsx(SkillPicker, { value: skillName, onChange: setSkillName }),
+              jsx(ModelPicker, { value: modelSel, onChange: setModelSel }),
+              jsx('div', { className: 'gt-mono truncate rounded-xl px-3 py-2 text-[11px]', style: { backgroundColor: 'var(--gt-tonal)', color: 'var(--ui-text-tertiary)' }, title: cloneRoot, children: cloneRoot }),
+              err ? jsx('div', { className: 'rounded-xl px-3 py-2 text-[12px]', style: { backgroundColor: 'color-mix(in srgb, var(--gt-danger) 12%, transparent)', color: 'var(--gt-danger)' }, children: err }) : null,
+              jsxs('div', { className: 'mt-1 flex justify-end gap-2', children: [
+                jsx(PBtn, { kind: 'ghost', onClick: () => setDialog(null), children: 'Cancel' }),
+                jsx(PBtn, { kind: 'primary', disabled: busy, onClick: confirmNew, children: busy ? 'Creating…' : createLabel }),
+              ] }),
+            ] }) : jsxs('div', { className: 'flex flex-col gap-2.5', children: [
+              jsx('div', { className: 'text-[12px]', style: ST_MUTED, children: `No local clone of ${item.repo}. Pick a folder to clone into:` }),
+              jsxs(Select, { value: targetRoot, onValueChange: setTargetRoot, children: [
+                jsx(SelectTrigger, { className: 'gt-field h-9', children: jsx(SelectValue, { placeholder: 'Folder' }) }),
+                jsxs(SelectContent, { className: 'gt-menu', children: (roots || []).map(r => jsx(SelectItem, { value: r, children: r }, r)) }),
+              ] }),
+              targetRoot ? jsx('span', { className: 'gt-mono text-[11px]', style: ST_FAINT, children: `${targetRoot}/${item.repo.split('/')[1]}` }) : null,
+              jsx(Input, { value: exactPath, onChange: e => setExactPath(e.target.value), placeholder: 'Or paste an existing local path…', className: 'gt-field gt-mono h-9' }),
+              err ? jsx('div', { className: 'rounded-xl px-3 py-2 text-[12px]', style: { backgroundColor: 'color-mix(in srgb, var(--gt-danger) 12%, transparent)', color: 'var(--gt-danger)' }, children: err }) : null,
+              jsxs('div', { className: 'mt-1 flex justify-end gap-2', children: [
+                jsx(PBtn, { kind: 'ghost', onClick: () => setDialog(null), children: 'Cancel' }),
+                jsx(PBtn, { kind: 'primary', disabled: busy || (!targetRoot && !exactPath.trim()), onClick: cloneAndStart, children: `Clone & start ${kindLabel}` }),
+              ] }),
+            ] }),
+          ] })
+          : jsxs('div', { className: 'mt-1 flex flex-col gap-3', children: [
+            jsxs(Select, { value: linkSid, onValueChange: setLinkSid, children: [
+              jsx(SelectTrigger, { className: 'gt-field h-9', children: jsx(SelectValue, { placeholder: 'Choose an open session…' }) }),
+              jsxs(SelectContent, { className: 'gt-menu', children: liveRows.map(r => jsx(SelectItem, { value: r.session_key || r.id, children: String(r.title || r.session_key || r.id).slice(0, 60) }, r.session_key || r.id)) }),
+            ] }),
+            err ? jsx('div', { className: 'rounded-xl px-3 py-2 text-[12px]', style: { backgroundColor: 'color-mix(in srgb, var(--gt-danger) 12%, transparent)', color: 'var(--gt-danger)' }, children: err }) : null,
+            jsxs('div', { className: 'mt-1 flex justify-end gap-2', children: [
+              jsx(PBtn, { kind: 'ghost', onClick: () => setDialog(null), children: 'Cancel' }),
+              jsx(PBtn, { kind: 'primary', disabled: busy || !linkSid, onClick: linkSession, children: 'Link session' }),
+            ] }),
+          ] }),
+        ] }) }) : null,
+    ],
+  })
 }
 
 function LabelChip({ label }) {
-  return jsx('span', { className: 'truncate rounded bg-(--ui-bg-tertiary) px-1 text-[9px] text-(--ui-text-tertiary)', style: { ...ST_DEEP, ...ST_MUTED }, children: label })
+  return jsx('span', {
+    className: 'inline-flex max-w-[140px] truncate rounded-full px-2 py-0.5 text-[10.5px] font-medium',
+    style: { backgroundColor: 'var(--gt-tonal)', color: 'var(--ui-text-secondary)' },
+    children: label,
+  })
 }
 
-function MenuRow({ icon, label, hint, disabled, danger, title, onClick }) {
-  const [hov, setHov] = useState(false)
+function MenuRow({ icon, label, hint, active, disabled, danger, title, onClick }) {
   return jsxs('button', {
     type: 'button', role: 'menuitem', disabled, title,
-    className: 'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] font-medium',
+    className: 'gt-menu-row',
     style: {
-      border: 'none',
-      color: disabled ? 'var(--ui-text-quaternary)' : danger ? '#f38ba8' : 'var(--ui-text-primary)',
-      backgroundColor: hov && !disabled ? 'var(--ui-bg-tertiary)' : 'transparent',
-      cursor: disabled ? 'default' : 'pointer',
-      opacity: disabled ? 0.55 : 1,
+      color: disabled ? 'var(--ui-text-quaternary)' : danger ? 'var(--gt-danger)' : active ? 'var(--ui-accent)' : 'var(--ui-text-primary)',
+      backgroundColor: active ? 'var(--gt-accent-tonal)' : undefined,
     },
-    onMouseEnter: () => setHov(true),
-    onMouseLeave: () => setHov(false),
     onClick: e => { e.stopPropagation(); if (!disabled) onClick?.(e) },
     children: [
-      icon ? jsx(Codicon, { name: icon, size: '0.875rem' }) : jsx('span', { style: { width: '0.875rem', flexShrink: 0 } }),
-      jsx('span', { className: 'min-w-0 flex-1 break-words', children: label }),
-      hint ? jsx('span', { className: 'shrink-0 text-[10px]', style: ST_FAINT, children: hint }) : null,
+      icon ? jsx(Codicon, { name: icon, size: '0.9rem', style: { opacity: disabled ? 0.5 : 0.85, flexShrink: 0 } }) : jsx('span', { style: { width: '0.9rem', flexShrink: 0 } }),
+      jsx('span', { className: 'min-w-0 flex-1 truncate', children: label }),
+      hint ? jsx('span', { className: 'gt-nums shrink-0 text-[11px]', style: ST_FAINT, children: hint }) : null,
+      active ? jsx(Codicon, { name: 'check', size: '0.85rem', style: { color: 'var(--ui-accent)', flexShrink: 0 } }) : null,
     ],
   })
 }
 
 function MenuDivider() {
-  return jsx('div', { style: { height: 1, backgroundColor: 'var(--ui-stroke-secondary)', margin: '4px 2px' } })
+  return jsx('div', { style: { height: 1, backgroundColor: 'var(--gt-divider)', margin: '4px 6px' } })
 }
 
 const CHECKOUT_TIMEOUT_MS = 12_000
@@ -2449,7 +2864,7 @@ export function knownOpenPrForBranch(item, branch) {
   return null
 }
 
-function CardContextMenu({ item, path, onClose }) {
+function CardContextMenu({ item, path, onClose, onLinkSession }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const flowRef = useRef(false)
@@ -2501,8 +2916,6 @@ function CardContextMenu({ item, path, onClose }) {
   const action = resolvedPath ? gitFlowForState(state, { pr, canPr: repoOk(item?.repo) }) : { kind: 'unavailable', label: 'Unavailable', hint: 'No local worktree yet', steps: [] }
   const loading = resolveCheckoutLoading(query)
   const stalled = !loading && !query.data && !query.isError
-  const kindText = item?.kind === 'pr' ? 'Pull request' : item?.kind === 'issue' ? 'Issue' : 'Worktree'
-  const kindIcon = item?.kind === 'pr' ? 'git-pull-request' : item?.kind === 'worktree' ? 'git-branch' : 'issue-opened'
 
   const openUrl = async url => {
     if (!externalUrlOk(url)) {
@@ -2538,10 +2951,6 @@ function CardContextMenu({ item, path, onClose }) {
     flowRef.current = true
     setBusy(true); setErr('')
     try {
-      // Un worktree registrato per un'altra card non e' scrivibile: nessun
-      // branch atteso (checkoutIdentityOk e' fail-closed su lista vuota).
-      // Le card worktree non hanno un record di proprieta': valgono per il
-      // proprio branch esatto.
       const wrec = worktreeRecord(resolvedPath)
       const card = item?.kind === 'worktree' ? '' : itemKey(item)
       const mineBranch = wrec && card ? recordedWorktreeBranch(resolvedPath, card) : ''
@@ -2568,50 +2977,39 @@ function CardContextMenu({ item, path, onClose }) {
       setBusy(false)
     }
   }
-
   const actionIcon = action.kind === 'view-pr' ? 'link-external' : action.kind.includes('pr') ? 'git-pull-request' : 'cloud-upload'
+  const shortRepo = String(item?.repo || '').split('/').pop() || ''
   return jsxs('div', {
-    role: 'menu', 'aria-label': `Checkout actions for ${item?.repo || 'card'}`,
-    className: 'flex flex-col gap-0.5 rounded-xl border p-1.5 text-[11px]',
-    style: {
-      ...MONO_STYLE, ...ST_DEEP,
-      width: '100%', boxSizing: 'border-box', marginTop: 6,
-    },
+    role: 'menu', 'aria-label': `Actions for ${item?.repo || 'card'}`,
+    className: 'flex w-60 flex-col gap-0.5',
     onClick: e => e.stopPropagation(),
     onContextMenu: e => { e.preventDefault(); e.stopPropagation() },
     children: [
-      jsxs('div', { style: { padding: '4px 6px 8px', borderBottom: '1px solid var(--ui-stroke-secondary)' }, children: [
-        jsxs('div', { className: 'flex items-center gap-1.5 text-[11px] font-semibold', style: ST_TEXT, children: [
-          jsx(Codicon, { name: kindIcon, size: '0.875rem' }),
-          jsx('span', { className: 'min-w-0 flex-1 break-words', children: `${kindText} · ${item?.repo || ''}${item?.number ? ` #${item.number}` : ''}` }),
-        ] }),
-        resolvedPath
-          ? jsx('div', { className: 'mt-1 break-all text-[10px]', style: ST_MUTED, title: resolvedPath, children: resolvedPath })
-          : loading
-            ? jsx('div', { className: 'mt-1 text-[10px]', style: ST_FAINT, children: 'Checking local worktree…' })
-            : jsx('div', { className: 'mt-1 text-[10px]', style: ST_FAINT, children: 'No local worktree yet' }),
-        state?.branch ? jsx('div', { className: 'mt-0.5 break-all text-[10px]', style: ST_MUTED, children: `Branch: ${state.branch}` }) : null,
+      /* Minimal single-line header */
+      jsxs('div', { className: 'flex items-center gap-2 px-2.5 pt-1.5 pb-1.5', style: { borderBottom: '1px solid var(--gt-divider)', marginBottom: 2 }, children: [
+        jsx(StatusGlyph, { item, size: '0.85rem' }),
+        jsx('span', { className: 'gt-mono min-w-0 flex-1 truncate text-[11px] font-medium', style: { color: 'var(--ui-text-secondary)' }, title: resolvedPath || item?.repo, children: state?.branch || `${shortRepo}${item?.number ? `#${item.number}` : ''}` }),
+        state?.base ? jsxs('span', { className: 'gt-mono flex shrink-0 items-center gap-1 text-[10.5px] font-medium', title: `vs ${state.base}`, children: [
+          jsx('span', { style: { color: 'var(--gt-ok)' }, children: `+${Number(state.adds) || 0}` }),
+          jsx('span', { style: { color: 'var(--gt-danger)' }, children: `−${Number(state.dels) || 0}` }),
+        ] }) : null,
       ] }),
-      loading ? jsx('div', { className: 'px-2 py-2 text-[10px]', style: ST_MUTED, children: 'Checking checkout…' }) : null,
-      (query.isError || stalled) ? jsxs('div', { className: 'flex flex-col gap-1 px-2 py-2', children: [
-        jsx('div', { className: 'break-words text-[10px] text-red-400', children: query.isError ? `Checkout check failed: ${errorText(query.error)}` : 'Checkout check did not finish.' }),
+      loading ? jsxs('div', { className: 'flex items-center gap-2 px-2.5 py-2 text-[12px]', style: ST_FAINT, children: [
+        jsx(Codicon, { name: 'loading~spin', size: '0.8rem' }),
+        'Checking…',
+      ] }) : null,
+      (query.isError || stalled) ? jsxs('div', { className: 'flex flex-col gap-1', children: [
+        jsx('div', { className: 'break-words px-2.5 py-1.5 text-[11.5px]', style: { color: 'var(--gt-danger)' }, children: query.isError ? `Checkout check failed: ${errorText(query.error)}` : 'Checkout check did not finish.' }),
         jsx(MenuRow, { icon: 'refresh', label: 'Retry', onClick: () => query.refetch() }),
       ] }) : null,
       (!loading && !query.isError && !stalled && resolvedPath) ? [
         jsx(MenuRow, {
           icon: actionIcon,
           label: busy ? 'Working…' : action.label,
-          hint: action.hint || (action.kind === 'unavailable' ? '' : undefined),
+          hint: action.kind === 'unavailable' ? action.hint : undefined,
           disabled: busy || action.kind === 'unavailable',
           onClick: runAction,
         }, 'git-action'),
-        state?.base ? jsxs('div', { className: 'flex items-center gap-2 rounded-lg px-2 py-1.5 text-[11px]', style: ST_MUTED, children: [
-          jsx(Codicon, { name: 'diff', size: '0.875rem' }),
-          jsx('span', { className: 'min-w-0 flex-1 break-words', children: `Changes vs ${state.base}` }),
-          jsx('span', { style: { color: '#a6e3a1' }, children: `+${Number(state.adds) || 0}` }),
-          jsx('span', { style: { color: '#f38ba8' }, children: `-${Number(state.dels) || 0}` }),
-        ] }, 'changes') : null,
-        jsx(MenuDivider, {}, 'div-1'),
         jsx(MenuRow, { icon: 'folder-opened', label: 'Open in Files', onClick: reveal }, 'reveal'),
         (pr?.url && action.kind !== 'view-pr') ? jsx(MenuRow, {
           icon: 'link-external',
@@ -2621,32 +3019,33 @@ function CardContextMenu({ item, path, onClose }) {
       ] : null,
       (!loading && !query.isError && !stalled && !resolvedPath) ? [
         jsx(MenuRow, { icon: 'folder-opened', label: 'No local worktree', hint: 'start one first', disabled: true }, 'no-wt'),
-        externalUrlOk(item?.url) ? jsx(MenuRow, { icon: 'link-external', label: item?.kind === 'pr' ? 'Open PR on GitHub' : 'Open issue on GitHub', onClick: () => openUrl(item.url) }, 'open-item') : null,
+        onLinkSession ? jsx(MenuRow, {
+          icon: 'link',
+          label: 'Link open session…',
+          onClick: () => { onClose?.(); onLinkSession() },
+        }, 'link-session') : null,
       ] : null,
-      (externalUrlOk(item?.url) && resolvedPath && !(pr?.url && pr.url === item.url) && action.kind !== 'view-pr') ? [
-        jsx(MenuDivider, {}, 'div-2'),
-        jsx(MenuRow, { icon: 'link-external', label: item?.kind === 'pr' ? 'Open PR on GitHub' : 'Open issue on GitHub', onClick: () => openUrl(item.url) }, 'open-item-2'),
+      (externalUrlOk(item?.url) && !(pr?.url && pr.url === item.url) && action.kind !== 'view-pr') ? [
+        jsx(MenuDivider, {}, 'div-ext'),
+        jsx(MenuRow, { icon: 'link-external', label: 'Open on GitHub', onClick: () => openUrl(item.url) }, 'open-item'),
       ] : null,
-      err ? jsx('div', { className: 'mt-1 break-words rounded-lg px-2 py-1 text-[10px] text-red-400', style: { backgroundColor: 'var(--ui-bg-tertiary)' }, children: err }) : null,
+      err ? jsx('div', { className: 'mt-1 rounded-xl px-2.5 py-1.5 text-[11px]', style: { backgroundColor: 'color-mix(in srgb, var(--gt-danger) 12%, transparent)', color: 'var(--gt-danger)' }, children: err }) : null,
     ],
   })
 }
 
-function TaskCard({ item, linked, knownWorktrees }) {
+function TaskCard({ item, linked, knownWorktrees, enterIndex = -1 }) {
   const cardLive = useLiveRows()
-  const [hov, setHov] = useState(false)
   const [opening, setOpening] = useState(false)
+  const [extDialog, setExtDialog] = useState(null)
   const openMenuKey = useValue($openCardMenu)
-  const menuOpen = openMenuKey === cardKey(item)
+  const key = cardKey(item)
+  const menuOpen = openMenuKey === key
   const openingRef = useRef(false)
   const checkoutPath = item.kind === 'worktree' ? (item.path || null) : resolveWorktreePathForItem(item, knownWorktrees)
-  const openMenuFromButton = e => {
-    e.preventDefault(); e.stopPropagation()
-    $openCardMenu.set(menuOpen ? null : cardKey(item))
-  }
   const onCardContextMenu = e => {
     e.preventDefault(); e.stopPropagation()
-    $openCardMenu.set(cardKey(item))
+    $openCardMenu.set(key)
   }
   const openTaskDetail = () => $selectedTask.set(item)
   const openWtSession = async e => {
@@ -2691,70 +3090,114 @@ function TaskCard({ item, linked, knownWorktrees }) {
     }
   }
   const isWt = item.kind === 'worktree'
-  return jsxs('div', { className: 'group cursor-pointer rounded-2xl border border-(--ui-stroke-secondary) bg-(--ui-bg-elevated) p-3 hover:border-(--ui-accent)', style: { ...MONO_STYLE, ...ST_CARD, cursor: 'pointer', borderColor: hov ? 'var(--ui-accent)' : 'var(--ui-stroke-secondary)', filter: hov ? 'brightness(1.04)' : 'none' }, onClick: () => { $openCardMenu.set(null); if (isWt) void openWtSession(); else openTaskDetail(item) }, onMouseEnter: () => setHov(true), onMouseLeave: () => setHov(false), onContextMenu: onCardContextMenu, children: [
-    jsxs('div', { className: 'flex flex-wrap items-stretch gap-3', children: [
-      jsxs('div', { className: 'min-w-40 flex-1 basis-40', children: [
-        jsxs('div', { className: 'flex flex-wrap items-center gap-1.5 text-[10px]', style: ST_MUTED, children: [
-          jsx(SessionDot, { presence: lookupLinked(linked, item)?.presence }),
-          jsx(Codicon, { name: item.kind === 'pr' ? 'git-pull-request' : item.kind === 'worktree' ? 'git-branch' : 'issue-opened' }),
-          jsx('span', { className: 'font-semibold', style: ST_ACCENT, children: item.kind === 'pr' ? 'PR' : item.kind === 'worktree' ? 'Worktree' : 'Issue' }),
-          jsx('span', { className: 'font-medium break-words', style: ST_TEXT, children: item.repo }),
-          item.kind === 'worktree' ? null : jsx('span', { children: `#${item.number}` }),
-          jsx('span', { className: 'ml-1 shrink-0 font-semibold', style: { color: stateColor(item.state, item.isDraft) }, children: item.isDraft ? 'draft' : item.state.toLowerCase() }),
-          (() => { const cs = checkSummary(item); if (cs.tone === 'none') return null
-            const fill = cs.tone === 'ok' ? '#a6e3a1' : cs.tone === 'fail' ? '#f38ba8' : '#f9e2af'
-            return jsx('span', { style: { width: 7, height: 7, borderRadius: 9999, backgroundColor: fill, display: 'inline-block' }, title: cs.label }) })(),
-          (() => { const rl = reviewLabel(item.reviewDecision); if (!rl) return null
-            const hot = String(item.reviewDecision || '').toUpperCase() === 'CHANGES_REQUESTED'
-            return jsxs('span', { className: 'inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-px', title: rl,
-              style: { backgroundColor: hot ? 'color-mix(in srgb, #f38ba8 20%, transparent)' : 'transparent', color: hot ? '#f38ba8' : undefined },
-              children: [
-                hot ? jsx('span', { style: { width: 7, height: 7, borderRadius: 9999, backgroundColor: '#f38ba8', display: 'inline-block' } }) : null,
-                jsx('span', { style: hot ? {} : ST_MUTED, children: rl }),
-              ] }) })(),
+  const cs = checkSummary(item)
+  const rl = reviewLabel(item.reviewDecision)
+  const hotReview = String(item.reviewDecision || '').toUpperCase() === 'CHANGES_REQUESTED'
+  const ciFill = cs.tone === 'ok' ? 'var(--gt-ok)' : cs.tone === 'fail' ? 'var(--gt-danger)' : 'var(--gt-warn)'
+  const presence = lookupLinked(linked, item)?.presence
+  const age = formatTaskAge(item.updatedAt)
+  const stateLabel = item.isDraft ? 'Draft' : item.state === 'MERGED' ? 'Merged' : item.state === 'CLOSED' ? 'Closed' : 'Open'
+  const shortRepo = String(item.repo || '').split('/').pop() || item.repo
+  return jsxs('div', {
+    className: cn('gt-card group', enterIndex >= 0 ? 'gt-card-enter' : ''),
+    style: enterIndex >= 0 ? { animationDelay: `${Math.min(enterIndex, 7) * 24}ms` } : undefined,
+    onClick: () => { $openCardMenu.set(null); if (isWt) void openWtSession(); else openTaskDetail(item) },
+    onContextMenu: onCardContextMenu,
+    children: [
+      jsxs('div', { className: 'flex items-start gap-3', children: [
+        /* Status glyph anchored top-left */
+        jsx('div', { className: 'mt-0.5 flex shrink-0 items-center justify-center', children: jsx(StatusGlyph, { item, size: '1rem' }) }),
+        /* Primary text column */
+        jsxs('div', { className: 'min-w-0 flex-1', children: [
+          /* Subtle title line */
+          jsx('div', { className: 'text-[13.5px] font-medium leading-[1.38] tracking-[-0.012em] break-words', style: ST_TEXT, children: item.title }),
+          /* Calm single-line metadata row */
+          jsxs('div', { className: 'mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]', style: ST_MUTED, children: [
+            jsx('span', { className: 'gt-mono text-[11px]', title: item.repo, children: isWt ? shortRepo : `${shortRepo}#${item.number}` }),
+            item.state !== 'OPEN' || item.isDraft ? jsx('span', {
+              className: 'font-medium',
+              style: { color: item.state === 'MERGED' ? 'var(--gt-merged)' : item.isDraft ? 'var(--ui-text-tertiary)' : 'var(--ui-text-quaternary)' },
+              children: stateLabel,
+            }) : null,
+            isWt
+              ? jsx('span', { className: 'gt-mono max-w-[260px] truncate text-[11px]', style: ST_FAINT, title: item.path, children: item.path })
+              : [
+                item.author ? jsx('span', { key: 'author', children: item.author }) : null,
+                age ? jsx('span', { key: 'age', className: 'gt-nums', style: ST_FAINT, children: age }) : null,
+              ],
+            cs.tone !== 'none' ? jsx('span', {
+              title: cs.label,
+              style: { width: 7, height: 7, borderRadius: 9999, backgroundColor: ciFill, display: 'inline-block', flexShrink: 0 },
+            }) : null,
+            rl ? jsx('span', {
+              className: 'inline-flex items-center gap-1 rounded-full px-1.5 py-px text-[10.5px] font-medium',
+              style: hotReview
+                ? { backgroundColor: 'color-mix(in srgb, var(--gt-danger) 13%, transparent)', color: 'var(--gt-danger)' }
+                : { color: 'var(--ui-text-tertiary)' },
+              children: rl,
+            }) : null,
+            presence ? jsx(SessionDot, { presence }) : null,
+            ...(isWt ? [] : (item.labels || []).slice(0, 2).map(l => {
+              const name = String(typeof l === 'string' ? l : (l?.name ?? '?'))
+              return jsx(LabelChip, { label: name }, name)
+            })),
+          ] }),
         ] }),
-        jsx('div', { className: 'mt-1 text-sm font-semibold break-words', style: ST_TEXT, children: item.title }),
-        jsxs('div', { className: 'mt-1 flex flex-wrap items-center gap-1.5 text-[10px]', style: ST_MUTED, children:
-          item.kind === 'worktree'
-            ? [jsx('span', { className: 'break-all', children: item.path })]
-            : [
-          jsx('span', { children: item.author || '—' }),
-          jsx('span', { children: '·' }),
-          jsx('span', { children: formatTaskAge(item.updatedAt) }),
-          ...(item.labels || []).slice(0, 3).map(l => jsx(LabelChip, { label: String(typeof l === 'string' ? l : (l?.name ?? '?')) }, String(typeof l === 'string' ? l : (l?.name ?? '?')))),
+        /* Right compact action row — restrained tonal pill + floating popover menu */
+        jsxs('div', { className: 'flex shrink-0 items-center gap-1 self-center', onClick: e => e.stopPropagation(), children: [
+          isWt
+            ? jsx(PBtn, { kind: 'tonal', size: 'sm', disabled: opening, onClick: openWtSession, children: opening ? 'Opening…' : 'Open' })
+            : jsx(StartWorktreeButton, {
+                item,
+                linkedSid: lookupLinked(linked, item)?.sid,
+                knownWorktrees,
+                externalDialog: extDialog,
+                onExternalDialogChange: setExtDialog,
+              }),
+          jsxs(Popover, { open: menuOpen, onOpenChange: o => $openCardMenu.set(o ? key : null), children: [
+            jsx(PopoverTrigger, { asChild: true, children: jsx(PBtn, {
+              kind: 'icon',
+              className: 'gt-card-more',
+              'data-open': menuOpen ? 'true' : 'false',
+              'aria-label': 'More actions',
+              title: 'More actions',
+              children: jsx(Codicon, { name: 'ellipsis', size: '0.92rem' }),
+            }) }),
+            menuOpen ? jsx(PopoverContent, {
+              variant: 'menu', align: 'end', side: 'bottom', sideOffset: 6,
+              className: 'gt-menu', onOpenAutoFocus: e => e.preventDefault(),
+              children: jsx(CardContextMenu, {
+                item,
+                path: checkoutPath,
+                onClose: () => $openCardMenu.set(null),
+                onLinkSession: isWt ? null : () => setExtDialog('link'),
+              }),
+            }) : null,
+          ] }),
         ] }),
       ] }),
-      jsxs('div', { className: 'flex shrink-0 flex-col items-stretch justify-center gap-1', children: [
-        item.kind === 'worktree'
-          ? jsx(PBtn, { kind: 'primary', disabled: opening, onClick: openWtSession, children: opening ? 'Opening…' : 'Open session' })
-          : jsx(StartWorktreeButton, { item, linkedSid: lookupLinked(linked, item)?.sid, knownWorktrees }),
-        jsx(PBtn, {
-          kind: 'secondary', className: 'self-end px-2 py-0.5', 'aria-label': 'Card actions', title: 'Card actions',
-          onClick: openMenuFromButton, children: '⋯',
-        }),
-      ] }),
-      
-    ] }),
-    menuOpen ? jsx(CardContextMenu, { item, path: checkoutPath, onClose: () => $openCardMenu.set(null) }) : null,
-  ] })
+    ],
+  })
 }
 
 function RepoFilterRow({ repos, selected, onChange }) {
-  const toggle = r => onChange(selected.includes(r) ? selected.filter(x => x !== r) : [...selected, r])
-  return jsxs('div', { className: 'flex flex-wrap gap-1', children: [
-    ...(repos || []).map(r => jsx('button', {
-      key: r, type: 'button',
-      className: 'rounded-full border px-2 py-0.5 text-[10px]',
-      style: selected.includes(r)
-        ? { backgroundColor: 'var(--ui-accent)', borderColor: 'var(--ui-accent)', color: '#ffffff', fontWeight: 600 }
-        : { backgroundColor: 'transparent', borderColor: 'var(--ui-stroke-secondary)', color: 'var(--ui-text-tertiary)' },
-      onClick: () => toggle(r), children: r.split('/').pop(),
-    })),
-    selected.length ? jsx('button', { type: 'button', className: 'text-[10px]', style: ST_MUTED, onClick: () => onChange([]), children: 'clear' }) : null,
+  if (!selected?.length) return null
+  const label = selected.length === 1 ? selected[0].split('/').pop() : `${selected.length} repos`
+  return jsxs('div', { className: 'flex items-center gap-1.5', children: [
+    jsxs('button', {
+      type: 'button',
+      className: 'gt-chip', 'data-active': 'true',
+      onClick: () => onChange([]),
+      title: `Filtered to: ${selected.join(', ')} (click to clear)`,
+      children: [
+        jsx('span', { className: 'max-w-[140px] truncate', children: label }),
+        jsx(Codicon, { name: 'close', size: '0.7rem' }),
+      ],
+    }),
   ] })
 }
 
-function NewWorktreeButton() {
+function NewWorktreeButton({ trigger }) {
   const [open, setOpen] = useState(false)
   const [repo, setRepo] = useState('')
   const [branch, setBranch] = useState('')
@@ -2789,7 +3232,7 @@ function NewWorktreeButton() {
       if (!(await shellAvailable().catch(() => false))) {
         await openAgentSession({ title: `${repo} ${branch}`.slice(0, 100), message: formatAgentFreeMessage(repo, branch, { roots, skill: fskill }), profile: profile || null, model: fmodel?.model || '', provider: fmodel?.provider || '', mapKey: `agent:${repo}#${branch}` })
         host.notify?.({ kind: 'success', message: 'Session opened: the agent sets up the workspace.' })
-        setOpen(null)
+        setOpen(false)
         setBusy(false)
         creatingRef.current = false
         return
@@ -2830,87 +3273,161 @@ function NewWorktreeButton() {
     }
   }
   return jsxs('div', { children: [
-    jsx(PBtn, { kind: 'secondary', onClick: () => { setErr(''); setOpen(true) }, children: 'New worktree' }),
+    trigger
+      ? trigger(() => { setErr(''); setOpen(true) })
+      : jsx(Tip, { label: 'New worktree', children: jsxs(PBtn, { kind: 'tonal', size: 'sm', onClick: () => { setErr(''); setOpen(true) }, 'aria-label': 'New worktree', children: [
+          jsx(Codicon, { name: 'add', size: '0.85rem' }),
+          jsx('span', { children: 'New' }),
+        ] }) }),
     open ? jsx(Dialog, { open: true, onOpenChange: o => { if (!o) setOpen(false) }, children:
-      jsx(DialogContent, { onClick: e => e.stopPropagation(), className: 'max-w-md', style: MONO_STYLE, children: [
-      jsx(DialogHeader, { children: jsx(DialogTitle, { children: 'Create new worktree' }) }),
-      jsxs('div', { className: 'flex flex-col gap-1.5', children: [
-        jsx('span', { className: 'text-[10px] font-semibold', style: ST_MUTED, children: 'Repository' }),
-        jsx(FilterCombo, { value: repo, onChange: setRepo, options: (ghRepos.data || []).map(r => r.repo).filter(Boolean), placeholder: ghRepos.isLoading ? 'Loading repos…' : 'type to search repositories…' }),
-        jsx('span', { className: 'text-[10px] font-semibold', style: ST_MUTED, children: 'Branch name' }),
-        jsx(Input, { value: branch, onChange: e => setBranch(e.target.value), placeholder: 'e.g. feat/login-form', className: 'h-7 text-[11px]' }),
-        jsx('span', { className: 'text-[10px] font-semibold', style: ST_MUTED, children: 'Bot profile' }),
-        jsxs(Select, { value: profile, onValueChange: setProfile, children: [
-          jsx(SelectTrigger, { className: 'h-7 text-[11px]', children: jsx(SelectValue, { placeholder: 'Default profile' }) }),
-          jsxs(SelectContent, { children: [
-            jsx(SelectItem, { value: '', children: 'Default profile' }),
-            ...((profiles || []).map(p => jsx(SelectItem, { value: p, children: p }, p))),
+      jsx(DialogContent, { onClick: e => e.stopPropagation(), className: 'gt-dialog max-w-md', children: [
+      jsx(DialogHeader, { children: jsx(DialogTitle, { className: 'text-[16px] font-semibold tracking-[-0.015em]', children: 'New worktree' }) }),
+      jsxs('div', { className: 'mt-1 flex flex-col gap-3', children: [
+        jsxs('div', { className: 'flex flex-col gap-1.5', children: [
+          jsx('span', { className: 'text-[12px] font-medium', style: { color: 'var(--ui-text-secondary)' }, children: 'Repository' }),
+          jsx(FilterCombo, { value: repo, onChange: setRepo, options: (ghRepos.data || []).map(r => r.repo).filter(Boolean), placeholder: ghRepos.isLoading ? 'Loading repos…' : 'Search repositories…' }),
+        ] }),
+        jsxs('div', { className: 'flex flex-col gap-1.5', children: [
+          jsx('span', { className: 'text-[12px] font-medium', style: { color: 'var(--ui-text-secondary)' }, children: 'Branch' }),
+          jsx(Input, { value: branch, onChange: e => setBranch(e.target.value), placeholder: 'feat/login-form', className: 'gt-field gt-mono h-9' }),
+        ] }),
+        jsxs('div', { className: 'grid grid-cols-2 gap-2.5', children: [
+          jsxs('div', { className: 'flex flex-col gap-1.5', children: [
+            jsx('span', { className: 'text-[12px] font-medium', style: { color: 'var(--ui-text-secondary)' }, children: 'Profile' }),
+            jsxs(Select, { value: profile, onValueChange: setProfile, children: [
+              jsx(SelectTrigger, { className: 'gt-field h-9', children: jsx(SelectValue, { placeholder: 'Default' }) }),
+              jsxs(SelectContent, { className: 'gt-menu', children: [
+                jsx(SelectItem, { value: '', children: 'Default profile' }),
+                ...((profiles || []).map(p => jsx(SelectItem, { value: p, children: p }, p))),
+              ] }),
+            ] }),
+          ] }),
+          jsxs('div', { className: 'flex flex-col gap-1.5', children: [
+            jsx('span', { className: 'text-[12px] font-medium', style: { color: 'var(--ui-text-secondary)' }, children: 'Start from' }),
+            jsxs(Select, { value: baseRef, onValueChange: setBaseRef, children: [
+              jsx(SelectTrigger, { className: 'gt-field h-9', children: jsx(SelectValue, { placeholder: 'Default branch' }) }),
+              jsxs(SelectContent, { className: 'gt-menu', children: [
+                jsx(SelectItem, { value: '', children: 'Default branch' }),
+                jsx(SelectItem, { value: 'origin/main', children: 'origin/main' }),
+              ] }),
+            ] }),
           ] }),
         ] }),
         jsx(SkillPicker, { value: fskill, onChange: setFSkill }),
         jsx(ModelPicker, { value: fmodel, onChange: setFmodel }),
-        jsx('span', { className: 'text-[10px] font-semibold', style: ST_MUTED, children: 'Start from' }),
-        jsxs(Select, { value: baseRef, onValueChange: setBaseRef, children: [
-          jsx(SelectTrigger, { className: 'h-7 text-[11px]', children: jsx(SelectValue, { placeholder: 'Branch' }) }),
-          jsxs(SelectContent, { children: [
-            jsx(SelectItem, { value: '', children: 'Default branch' }),
-            jsx(SelectItem, { value: 'origin/main', children: 'origin/main' }),
-          ] }),
-        ] }),
-        err ? jsx('div', { className: 'text-[10px] text-(--ui-text-quaternary)', children: err }) : null,
-        jsxs('div', { className: 'flex justify-end gap-1.5', children: [
-          jsx(PBtn, { kind: 'secondary', onClick: () => setOpen(false), children: 'Cancel' }),
-          jsx(PBtn, { kind: 'primary', disabled: busy || !valid, onClick: create, children: busy ? 'Working…' : 'Create & open session' }),
+        err ? jsx('div', { className: 'rounded-xl px-3 py-2 text-[12px]', style: { backgroundColor: 'color-mix(in srgb, var(--gt-danger) 12%, transparent)', color: 'var(--gt-danger)' }, children: err }) : null,
+        jsxs('div', { className: 'mt-1 flex justify-end gap-2', children: [
+          jsx(PBtn, { kind: 'ghost', onClick: () => setOpen(false), children: 'Cancel' }),
+          jsx(PBtn, { kind: 'primary', disabled: busy || !valid, onClick: create, children: busy ? 'Creating…' : 'Create & open' }),
         ] }),
       ] }),
       ] }) }) : null,
   ] })
 }
 
-function TasksToolbar() {
+function TasksHeader() {
   const repos = useValue($selectedRepos)
   const filter = useValue($filter)
+  const src = useValue($dataSource)
   const itemsQuery = useQuery({ queryKey: [ID, 'items'], enabled: false })
+  const [viewOpen, setViewOpen] = useState(false)
+  const [srcOpen, setSrcOpen] = useState(false)
+  const [shellDead, setShellDead] = useState(false)
+  useEffect(() => { let stop = false; shellAvailable().then(ok => { if (!stop && !ok) setShellDead(true) }).catch(() => {}); return () => { stop = true } }, [])
+  useEffect(() => { if (shellDead && $filter.get().kind === 'worktree') set({ kind: 'all' }) }, [shellDead])
   const set = patch => {
     const next = { ...$filter.get(), ...patch }
     $filter.set(next)
     if (pluginCtx) pluginCtx.storage.set(STORAGE_KEY_FILTER, { ...next, query: '' })
   }
   const refresh = () => { queryClient.invalidateQueries({ queryKey: [ID, 'items'] }); queryClient.invalidateQueries({ queryKey: [ID, 'worktrees'] }) }
-  const [shellDead, setShellDead] = useState(false)
-  useEffect(() => { let stop = false; shellAvailable().then(ok => { if (!stop && !ok) setShellDead(true) }).catch(() => {}); return () => { stop = true } }, [])
-  useEffect(() => { if (shellDead && $filter.get().kind === 'worktree') set({ kind: 'all' }) }, [shellDead])
-  return jsxs('div', { className: 'flex shrink-0 flex-col gap-1.5 border-b border-(--ui-stroke-secondary) bg-(--ui-bg-quaternary) p-2', style: { ...MONO_STYLE, ...ST_CARD }, children: [
-    jsxs('div', { className: 'flex items-center gap-1.5', children: [
-      jsx('div', { className: 'min-w-0 shrink-0', style: { width: 280 }, children:
-        jsx(SegmentedControl, { value: filter.state, onChange: v => set({ state: v }), className: 'w-full',
-          options: [{ id: 'open', label: 'Open' }, { id: 'all', label: 'All' }, { id: 'closed', label: 'Closed' }, { id: 'changes', label: 'Changes' }] }),
-      }),
-      jsx('div', { className: 'min-w-0 shrink-0', style: { width: 340 }, children:
-        jsx(SegmentedControl, { value: filter.kind, onChange: v => set({ kind: v }), className: 'w-full bg-(--ui-bg-secondary)',
-          options: shellDead ? [{ id: 'all', label: 'All' }, { id: 'pr', label: 'PRs' }, { id: 'issue', label: 'Issues' }] : [{ id: 'all', label: 'All' }, { id: 'pr', label: 'PRs' }, { id: 'issue', label: 'Issues' }, { id: 'worktree', label: 'Worktrees' }] }),
-      }),
-      jsx(SearchField, { value: filter.query, onChange: v => set({ query: v }), placeholder: 'Search issues and PRs...', containerClassName: 'ml-auto w-52 shrink-0' }),
-      jsx(PBtn, { kind: 'icon', onClick: refresh, disabled: itemsQuery.isFetching, title: 'Refresh list', 'aria-label': 'Refresh list', children: jsx(Codicon, { name: itemsQuery.isFetching ? 'loading~spin' : 'refresh' }) }),
-    ] }),
-    jsxs('div', { className: 'flex flex-wrap items-center gap-1.5', children: [
-      repos.length > 1 ? jsx('div', { className: 'min-w-0 flex-1', children:
-        jsx(RepoFilterRow, { repos, selected: filter.repos, onChange: v => set({ repos: v }) }) }) : null,
-      jsxs('div', { className: 'ml-auto flex shrink-0 items-center gap-1.5', children: [
-        jsx('span', { className: 'text-[10px] font-semibold uppercase tracking-wide', style: ST_MUTED, children: 'Sort by' }),
-        jsxs(Select, { value: filter.sort, onValueChange: v => set({ sort: v }), children: [
-          jsx(SelectTrigger, { className: 'h-7 w-36 text-[11px]', children: jsx(SelectValue, { placeholder: 'Sort' }) }),
-          jsxs(SelectContent, { children: [
-            jsx(SelectItem, { value: 'updated', children: 'Recently updated' }),
-            jsx(SelectItem, { value: 'created', children: 'Newest' }),
-            jsx(SelectItem, { value: 'repo', children: 'By repo' }),
-          ] }),
+  const needsSource = !src?.token && (src?.mode || 'auto') !== 'gh'
+  const srcModeLabel = (src?.mode || 'auto') === 'gh' ? 'gh CLI' : (src?.mode || 'auto') === 'api' ? 'GitHub API' : 'Auto'
+  const toggleFilterRepo = r => {
+    const cur = filter.repos || []
+    set({ repos: cur.includes(r) ? cur.filter(x => x !== r) : [...cur, r] })
+  }
+  const stateOpts = [
+    { id: 'open', label: 'Open' },
+    { id: 'all', label: 'All' },
+    { id: 'closed', label: 'Closed' },
+    { id: 'changes', label: 'Changes' },
+  ]
+  const kindOpts = shellDead
+    ? [{ id: 'all', label: 'All' }, { id: 'pr', label: 'PRs' }, { id: 'issue', label: 'Issues' }]
+    : [{ id: 'all', label: 'All' }, { id: 'pr', label: 'PRs' }, { id: 'issue', label: 'Issues' }, { id: 'worktree', label: 'Worktrees' }]
+  return jsxs('header', { className: 'gt-chrome sticky top-0 z-20 flex shrink-0 flex-col gap-2 px-3 pt-2.5 pb-2.5', children: [
+    /* Row 1: repo selector + minimal search + compact action cluster */
+    jsxs('div', { className: 'flex items-center gap-2', children: [
+      jsx(RepoPicker, {}),
+      jsxs('div', { className: 'gt-search-wrap flex-1', children: [
+        jsx(Codicon, { name: 'search', size: '0.82rem', style: { color: 'var(--ui-text-quaternary)', flexShrink: 0 } }),
+        jsx('input', {
+          type: 'search',
+          value: filter.query || '',
+          onChange: e => set({ query: e.target.value }),
+          placeholder: 'Search…',
+          'aria-label': 'Search issues and pull requests',
+          className: 'gt-search-input',
+        }),
+        filter.query ? jsx('button', {
+          type: 'button', 'aria-label': 'Clear search',
+          onClick: () => set({ query: '' }),
+          className: 'flex items-center justify-center rounded-full p-0.5',
+          style: { color: 'var(--ui-text-tertiary)', cursor: 'pointer', background: 'transparent', border: 0 },
+          children: jsx(Codicon, { name: 'close', size: '0.72rem' }),
+        }) : null,
+      ] }),
+      jsxs('div', { className: 'flex shrink-0 items-center gap-1', children: [
+        needsSource ? jsx(PBtn, { kind: 'danger', size: 'sm', onClick: () => setSrcOpen(true), children: 'Set token' }) : null,
+        jsx(Tip, { label: 'Refresh', children: jsx(PBtn, {
+          kind: 'icon', onClick: refresh, disabled: itemsQuery.isFetching, 'aria-label': 'Refresh list',
+          children: jsx(Codicon, { name: itemsQuery.isFetching ? 'loading~spin' : 'refresh', size: '0.92rem' }),
+        }) }),
+        jsxs(Popover, { open: viewOpen, onOpenChange: setViewOpen, children: [
+          jsx(PopoverTrigger, { asChild: true, children: jsx(PBtn, {
+            kind: 'icon', 'aria-label': 'View options', title: 'View options',
+            style: (filter.repos?.length || filter.sort !== 'updated' || !filter.group) ? { color: 'var(--ui-accent)', backgroundColor: 'var(--gt-accent-tonal)' } : undefined,
+            children: jsx(Codicon, { name: 'settings-gear', size: '0.92rem' }),
+          }) }),
+          viewOpen ? jsxs(PopoverContent, { variant: 'menu', align: 'end', side: 'bottom', sideOffset: 6, className: 'gt-menu w-56', onOpenAutoFocus: e => e.preventDefault(), children: [
+            jsx('div', { className: 'px-2.5 pt-1.5 pb-1 text-[10.5px] font-semibold uppercase tracking-wider', style: ST_FAINT, children: 'Sort' }),
+            jsx(MenuRow, { label: 'Recently updated', active: filter.sort === 'updated', onClick: () => { set({ sort: 'updated' }); setViewOpen(false) } }),
+            jsx(MenuRow, { label: 'Newest', active: filter.sort === 'created', onClick: () => { set({ sort: 'created' }); setViewOpen(false) } }),
+            jsx(MenuRow, { label: 'By repository', active: filter.sort === 'repo', onClick: () => { set({ sort: 'repo' }); setViewOpen(false) } }),
+            jsx(MenuDivider, {}),
+            jsx(MenuRow, { icon: 'list-tree', label: 'Group by repo', active: !!filter.group, onClick: () => set({ group: !filter.group }) }),
+            repos.length > 1 ? jsxs('div', { children: [
+              jsx(MenuDivider, {}),
+              jsxs('div', { className: 'flex items-center justify-between px-2.5 pt-1 pb-1', children: [
+                jsx('span', { className: 'text-[10.5px] font-semibold uppercase tracking-wider', style: ST_FAINT, children: 'Filter repo' }),
+                filter.repos?.length ? jsx('button', { type: 'button', className: 'text-[10.5px] font-medium', style: { color: 'var(--ui-accent)', background: 'transparent', border: 0, cursor: 'pointer' }, onClick: () => set({ repos: [] }), children: 'Clear' }) : null,
+              ] }),
+              jsx('div', { className: 'max-h-40 overflow-auto', children: repos.map(r => jsx(MenuRow, {
+                key: r,
+                label: r.split('/').pop(),
+                active: (filter.repos || []).includes(r),
+                onClick: () => toggleFilterRepo(r),
+              })) }),
+            ] }) : null,
+            jsx(MenuDivider, {}),
+            jsx(MenuRow, { icon: 'plug', label: 'Data source', hint: srcModeLabel, onClick: () => { setViewOpen(false); setSrcOpen(true) } }),
+          ] }) : null,
         ] }),
-        jsx(Tip, { label: 'Group by repository', children: jsx(PBtn, {
-          kind: filter.group ? 'primary' : 'secondary',
-          onClick: () => set({ group: !filter.group }), children: 'Group' }) }),
+        jsx(NewWorktreeButton, {}),
       ] }),
     ] }),
+    /* Row 2: fluid, responsive segmented pill filters — zero hardcoded widths */
+    jsxs('div', { className: 'flex flex-wrap items-center gap-1.5', children: [
+      jsx(SegTabs, { value: filter.state, onChange: v => set({ state: v }), options: stateOpts, ariaLabel: 'Filter by state' }),
+      jsx(SegTabs, { value: filter.kind, onChange: v => set({ kind: v }), options: kindOpts, ariaLabel: 'Filter by type' }),
+      filter.repos?.length ? jsx('div', { className: 'ml-auto', children: jsx(RepoFilterRow, { repos, selected: filter.repos, onChange: v => set({ repos: v }) }) }) : null,
+    ] }),
+    srcOpen ? jsx(Dialog, { open: true, onOpenChange: o => { if (!o) setSrcOpen(false) }, children:
+      jsx(DialogContent, { onClick: e => e.stopPropagation(), className: 'gt-dialog max-w-md', children: [
+        jsx(DialogHeader, { children: jsx(DialogTitle, { className: 'text-[16px] font-semibold tracking-[-0.015em]', children: 'Data source' }) }),
+        jsx(DataSourceSettings, {}),
+      ] }) }) : null,
   ] })
 }
 
@@ -2924,31 +3441,39 @@ function TasksList() {
     : sortItems(filterItems(q.data || [], filter), filter.sort), [q.data, wq.data, filter])
   const grouped = filter.group ? groupByRepo(rows) : null
   const linked = useLinkedSessions()
-  if (!repos.length) return jsx(EmptyState, { title: 'No repositories selected', description: 'Pick repositories with Repositories above, or set the data source with Data source.' })
+  if (!repos.length) return jsx(EmptyState, { title: 'No repositories yet', description: 'Select repositories above to see your issues and pull requests.' })
   if (q.isLoading) return jsxs('div', { className: 'space-y-2 p-3', children: [
-    jsx(Skeleton, { className: 'h-12 w-full rounded-md' }),
-    jsx(Skeleton, { className: 'h-12 w-full rounded-md' }),
+    jsx(Skeleton, { className: 'h-16 w-full rounded-2xl' }),
+    jsx(Skeleton, { className: 'h-16 w-full rounded-2xl' }),
+    jsx(Skeleton, { className: 'h-16 w-full rounded-2xl' }),
   ] })
   if (q.isError) {
     const msg = String(q.error?.message || q.error)
     if (typeof console !== 'undefined') console.error('[git-tasks] task list failed:', q.error)
-    return jsxs('div', { className: 'm-2 rounded-lg border border-red-500 bg-red-950/40 p-3 text-sm text-red-200', children: [
-      jsx('div', { className: 'font-semibold', children: 'Failed to load tasks' }),
-      jsx('div', { className: 'mt-1 whitespace-pre-wrap break-words text-xs', children: msg }),
-      jsxs('div', { className: 'mt-2 flex gap-2', children: [
-        jsx(PBtn, { kind: 'secondary', onClick: () => { try { navigator.clipboard?.writeText(msg) } catch {} }, children: 'Copy error' }),
-        jsx(PBtn, { kind: 'primary', onClick: () => q.refetch(), children: 'Retry' }),
+    return jsxs('div', { className: 'm-3 rounded-2xl p-4 text-[13px]', style: { backgroundColor: 'color-mix(in srgb, var(--gt-danger) 10%, transparent)', color: 'var(--ui-text-primary)', boxShadow: '0 0 0 1px color-mix(in srgb, var(--gt-danger) 30%, transparent)' }, children: [
+      jsx('div', { className: 'font-semibold', style: { color: 'var(--gt-danger)' }, children: 'Could not load tasks' }),
+      jsx('div', { className: 'gt-mono mt-1.5 whitespace-pre-wrap break-words text-[11.5px]', style: ST_MUTED, children: msg }),
+      jsxs('div', { className: 'mt-3 flex gap-2', children: [
+        jsx(PBtn, { kind: 'secondary', size: 'sm', onClick: () => { try { navigator.clipboard?.writeText(msg) } catch {} }, children: 'Copy error' }),
+        jsx(PBtn, { kind: 'primary', size: 'sm', onClick: () => q.refetch(), children: 'Retry' }),
       ] }),
     ] })
   }
-  if (filter.kind === 'worktree' && wq.isError) return jsx(EmptyState, { title: 'Local worktrees unavailable', description: `The shell bridge is down, so local folders cannot be listed. Sessions linked to a worktree still show their status dot; use "Start a worktree" and the agent sets it up. (${errorText(wq.error)})` })
-  if (!rows.length) return jsx(EmptyState, { title: 'Nothing matches', description: 'Adjust the filters or add repositories.' })
-  return jsx(ScrollArea, { className: 'h-full', children: jsx('div', { className: 'flex flex-col gap-1.5 p-3', children: grouped
-    ? grouped.flatMap(g => [jsx('div', { className: 'mt-2 text-[10px] font-semibold text-(--ui-text-tertiary)', children: g.repo }, g.repo), ...g.items.map(item => jsx(TaskCard, { item, linked, knownWorktrees: wq.data }, cardKey(item)))])
-    : rows.map(item => jsx(TaskCard, { item, linked, knownWorktrees: wq.data }, cardKey(item))) }) })
+  if (filter.kind === 'worktree' && wq.isError) return jsx(EmptyState, { title: 'Local worktrees unavailable', description: `Shell access is unavailable, so local folders cannot be listed. (${errorText(wq.error)})` })
+  if (!rows.length) return jsx(EmptyState, { title: 'No matches', description: 'Try a different filter or search term.' })
+  return jsx(ScrollArea, { className: 'h-full', children: jsx('div', { className: 'flex flex-col gap-2 px-3 pt-2.5 pb-6', children: grouped
+    ? grouped.flatMap(g => [
+      jsxs('div', { className: 'flex items-center gap-2 px-1 pt-2.5 pb-0.5 first:pt-0.5', children: [
+        jsx('span', { className: 'text-[11px] font-semibold tracking-[0.01em]', style: { color: 'var(--ui-text-tertiary)' }, children: g.repo }),
+        jsx('span', { className: 'gt-nums rounded-full px-1.5 py-px text-[10px] font-medium', style: { backgroundColor: 'var(--gt-tonal)', color: 'var(--ui-text-quaternary)' }, children: g.items.length }),
+      ] }, `hdr-${g.repo}`),
+      ...g.items.map((item, i) => jsx(TaskCard, { item, linked, knownWorktrees: wq.data, enterIndex: i < 8 ? i : -1 }, cardKey(item))),
+    ])
+    : rows.map((item, i) => jsx(TaskCard, { item, linked, knownWorktrees: wq.data, enterIndex: i < 8 ? i : -1 }, cardKey(item))) }) })
 }
 
 function TasksPane() {
+  useEffect(() => { ensureStyles() }, [])
   const selected = useValue($selectedTask)
   if (selected) return jsx(TaskDetail, { item: selected, onClose: () => $selectedTask.set(null) }, cardKey(selected))
   return jsx(TasksView, {})
@@ -2960,9 +3485,12 @@ function TaskDetail({ item, onClose }) {
   const [body, setBody] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const [mergeChoice, setMergeChoice] = useState('')
+  const [mergeOpen, setMergeOpen] = useState(false)
   const [pendingMerge, setPendingMerge] = useState('')
   const [pendingApprove, setPendingApprove] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const [checksOpen, setChecksOpen] = useState(false)
+  const [extDialog, setExtDialog] = useState(null)
   const view = useQuery({
     queryKey: [ID, 'view', item.repo, item.number, item.kind],
     queryFn: () => viewItem(item),
@@ -2980,111 +3508,202 @@ function TaskDetail({ item, onClose }) {
   const detail = (view.data && typeof view.data === 'object') ? view.data : {}
   const labels = Array.isArray(detail.labels) ? detail.labels : (Array.isArray(item.labels) ? item.labels : [])
   const comments = Array.isArray(detail.comments) ? detail.comments : []
-  const assignees = Array.isArray(detail.assignees) ? detail.assignees : []
-  const reviewers = Array.isArray(detail.requestedReviewers) ? detail.requestedReviewers : []
-  const checks = Array.isArray(detail.statusCheckRollup) ? detail.statusCheckRollup : []
+  const assignees = Array.isArray(detail.assignees) ? detail.assignees.filter(Boolean) : []
+  const reviewers = Array.isArray(detail.requestedReviewers) ? detail.requestedReviewers.filter(Boolean) : []
+  const checks = Array.isArray(detail.statusCheckRollup) ? detail.statusCheckRollup.filter(Boolean) : []
   const authorName = typeof detail.author === 'string' ? detail.author : (detail.author?.login || item.author || '—')
-  const stateText = item.isDraft ? 'draft' : String(detail.state || item.state).toLowerCase()
-  return jsxs('div', { className: 'flex h-full min-h-0 flex-col', style: MONO_STYLE, children: [
-    jsxs('div', { className: 'shrink-0 border-b border-(--ui-stroke-secondary) bg-(--ui-bg-quaternary) px-3 py-2.5', style: ST_CARD, children: [
-      jsxs('div', { className: 'flex flex-wrap items-start gap-3', children: [
-        jsx(PBtn, { kind: 'icon', className: 'mt-0.5 shrink-0', onClick: onClose, 'aria-label': 'Back', children: jsx(Codicon, { name: 'chevron-left' }) }),
-        jsxs('div', { className: 'min-w-0 flex-1', children: [
-          jsxs('div', { className: 'flex flex-wrap items-center gap-2', children: [
-            jsxs('span', { className: 'inline-flex items-center gap-1.5 rounded-full bg-(--ui-bg-tertiary) px-2.5 py-0.5 text-[10px] font-semibold text-(--ui-text-primary)', style: { ...ST_DEEP, ...ST_TEXT }, children: [
-              jsx('span', { className: 'size-1.5 rounded-full', style: { background: stateColor(item.state, item.isDraft) } }),
-              stateText,
-            ] }),
-            jsx(SessionDot, { presence: lookupLinked(detailLinked, item)?.presence }),
-            jsx('span', { className: 'truncate text-[11px] font-semibold text-(--ui-accent)', style: ST_ACCENT, children: itemRef(item) }),
-          ] }),
-          jsx('div', { className: 'mt-1 text-[15px] font-semibold leading-snug text-(--ui-text-primary)', style: ST_TEXT, children: detail.title || item.title }),
-        ] }),
-        jsxs('div', { className: 'ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2', children: [
-          jsx(StartWorktreeButton, { item, linkedSid: detailLinked[itemRef(item)]?.sid, knownWorktrees: detailWt.data }),
-          jsx(PBtn, { kind: 'secondary', disabled: busy,
-            onClick: act(async () => { await setItemState(item, item.state === 'OPEN' ? 'close' : 'reopen'); await queryClient.invalidateQueries({ queryKey: [ID, 'items'] }) }),
-            children: item.state === 'OPEN' ? 'Close' : 'Reopen' }),
-          item.kind === 'pr' && item.state === 'OPEN' ? (pendingApprove ? jsxs('div', { className: 'flex flex-wrap items-center gap-1', children: [
-            jsx(PBtn, { kind: 'primary', disabled: busy,
-              onClick: act(async () => { await runApprove(item); setPendingApprove(false); await queryClient.invalidateQueries({ queryKey: [ID, 'items'] }) }),
-              children: 'Confirm' }),
-            jsx(PBtn, { kind: 'secondary', onClick: () => setPendingApprove(false), children: 'Cancel' }),
-          ] }) : jsx(PBtn, { kind: 'secondary', disabled: busy, onClick: () => setPendingApprove(true), children: 'Approve' })) : null,
-          (() => { try { return jsx(CopyButton, { appearance: 'icon', buttonSize: 'icon-sm', label: 'Copy checkout command', text: formatCheckoutCmd(item) }) } catch { return null } })(),
-          jsx(PBtn, { kind: 'icon', onClick: () => { if (externalUrlOk(item.url)) { void pluginCtx?.os?.openExternal?.(item.url) } else { host.notify?.({ kind: 'error', message: 'Refusing to open a non-GitHub URL.' }) } }, 'aria-label': 'Open on GitHub', children: jsx(Codicon, { name: 'link-external' }) }),
-        ] }),
+  const stateVal = String(detail.state || item.state || '').toUpperCase()
+  const stateText = item.isDraft ? 'Draft' : stateVal === 'MERGED' ? 'Merged' : stateVal === 'CLOSED' ? 'Closed' : 'Open'
+  const statePillColor = item.isDraft ? 'var(--ui-text-tertiary)' : stateVal === 'MERGED' ? 'var(--gt-merged)' : stateVal === 'CLOSED' ? 'var(--ui-text-quaternary)' : 'var(--gt-ok)'
+  const createdRaw = detail.createdAt || item.createdAt || ''
+  const updatedRaw = detail.updatedAt || item.updatedAt || ''
+  const ci = checkSummary({ statusCheckRollup: checks })
+  const ciColor = ci.tone === 'ok' ? 'var(--gt-ok)' : ci.tone === 'fail' ? 'var(--gt-danger)' : ci.tone === 'pending' ? 'var(--gt-warn)' : 'var(--ui-text-tertiary)'
+  const linkedSid = lookupLinked(detailLinked, item)?.sid
+  const hasMeta = labels.length > 0 || assignees.length > 0 || reviewers.length > 0 || checks.length > 0
+  return jsxs('div', { className: 'gt-root gt-detail-enter flex h-full min-h-0 flex-col', style: ST_PAGE, children: [
+    /* Translucent minimal sticky top bar */
+    jsxs('header', { className: 'gt-chrome sticky top-0 z-20 flex shrink-0 items-center gap-2 px-3 py-2', children: [
+      jsx(Tip, { label: 'Back', children: jsx(PBtn, { kind: 'icon', onClick: onClose, 'aria-label': 'Back', children: jsx(Codicon, { name: 'arrow-left', size: '0.95rem' }) }) }),
+      jsxs('div', { className: 'flex min-w-0 flex-1 items-center gap-2', children: [
+        jsxs('span', {
+          className: 'inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+          style: { backgroundColor: `color-mix(in srgb, ${statePillColor} 14%, transparent)`, color: statePillColor },
+          children: [
+            jsx('span', { style: { width: 6, height: 6, borderRadius: 9999, backgroundColor: statePillColor, display: 'inline-block' } }),
+            stateText,
+          ],
+        }),
+        jsx('span', { className: 'gt-mono min-w-0 truncate text-[12px] font-medium', style: ST_MUTED, children: itemRef(item) }),
+        jsx(SessionDot, { presence: lookupLinked(detailLinked, item)?.presence }),
       ] }),
-      err ? jsx('div', { className: 'mt-2 text-[10px] text-red-400', children: err }) : null,
-    ] }),
-    jsx(ScrollArea, { className: 'min-h-0 flex-1', children: jsxs('div', { className: 'space-y-3 p-3', children: [
-      jsxs('section', { className: 'rounded-2xl border border-(--ui-stroke-secondary) bg-(--ui-bg-quaternary) p-3', style: ST_CARD, children: [
-        jsx('h3', { className: 'text-[10px] font-bold uppercase tracking-wider text-(--ui-accent)', style: ST_ACCENT, children: 'Details' }),
-        jsxs('dl', { className: 'mt-2 grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[11px]', children: [
-          jsx('dt', { className: 'text-[10px] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)', style: ST_MUTED, children: 'Repository' }),
-          jsx('dd', { className: 'break-words font-medium text-(--ui-text-primary)', style: ST_TEXT, children: item.repo }),
-          jsx('dt', { className: 'text-[10px] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)', style: ST_MUTED, children: 'Type' }),
-          jsx('dd', { className: 'font-medium text-(--ui-text-primary)', style: ST_TEXT, children: item.kind === 'pr' ? 'Pull request' : 'Issue' }),
-          jsx('dt', { className: 'text-[10px] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)', style: ST_MUTED, children: 'Author' }),
-          jsx('dd', { className: 'break-words font-medium text-(--ui-text-primary)', style: ST_TEXT, children: authorName }),
-          jsx('dt', { className: 'text-[10px] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)', style: ST_MUTED, children: 'Created' }),
-          jsx('dd', { className: 'break-words font-medium text-(--ui-text-primary)', style: ST_TEXT, children: detail.createdAt || item.createdAt || '—' }),
-          jsx('dt', { className: 'text-[10px] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)', style: ST_MUTED, children: 'Updated' }),
-          jsx('dd', { className: 'break-words font-medium text-(--ui-text-primary)', style: ST_TEXT, children: detail.updatedAt || item.updatedAt || '—' }),
-          (detail.baseRefName || detail.headRefName) ? jsx('dt', { className: 'text-[10px] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)', style: ST_MUTED, children: 'Branch' }) : null,
-          (detail.baseRefName || detail.headRefName) ? jsx('dd', { className: 'break-words font-medium text-(--ui-text-primary)', style: ST_TEXT, children: (detail.headRefName ? detail.headRefName + ' -> ' : '') + (detail.baseRefName || '') }) : null,
-          jsx('dt', { className: 'text-[10px] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)', style: ST_MUTED, children: 'Labels' }),
-          jsx('dd', { className: 'flex flex-wrap gap-1', children: labels.length ? labels.map((l, i) => jsx('span', { key: i, className: 'rounded-full bg-(--ui-bg-tertiary) px-2 py-0.5 text-[10px] text-(--ui-text-primary)', style: { ...ST_DEEP, ...ST_TEXT }, children: String(typeof l === 'string' ? l : (l?.name ?? 'unknown')) })) : jsx('span', { className: 'text-(--ui-text-tertiary)', style: ST_MUTED, children: 'None' }) }),
-          jsx('dt', { className: 'text-[10px] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)', style: ST_MUTED, children: 'Assignees' }),
-          jsx('dd', { className: 'flex flex-wrap gap-1', children: assignees.length ? assignees.filter(Boolean).map((a, i) => jsx('span', { key: i, className: 'rounded-full bg-(--ui-bg-tertiary) px-2 py-0.5 text-[10px] text-(--ui-text-tertiary)', style: { ...ST_DEEP, ...ST_MUTED }, children: String(typeof a === 'string' ? a : (a?.login || a?.name || 'unknown')) })) : jsx('span', { className: 'text-(--ui-text-tertiary)', style: ST_MUTED, children: 'No one assigned' }) }),
-          jsx('dt', { className: 'text-[10px] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)', style: ST_MUTED, children: 'Reviewers' }),
-          jsx('dd', { className: 'flex flex-wrap gap-1', children: reviewers.length ? reviewers.filter(Boolean).map((r, i) => jsx('span', { key: i, className: 'rounded-full bg-(--ui-bg-tertiary) px-2 py-0.5 text-[10px] text-(--ui-text-tertiary)', style: { ...ST_DEEP, ...ST_MUTED }, children: String(typeof r === 'string' ? r : (r?.login || r?.name || 'unknown')) })) : jsx('span', { className: 'text-(--ui-text-tertiary)', style: ST_MUTED, children: 'No reviewers' }) }),
-          jsx('dt', { className: 'text-[10px] font-semibold uppercase tracking-wide text-(--ui-text-tertiary)', style: ST_MUTED, children: 'Checks' }),
-          jsx('dd', { className: 'flex flex-wrap gap-1', children: checks.length ? checks.filter(Boolean).map((c, i) => jsx('span', { key: i, className: cn('rounded-full bg-(--ui-bg-tertiary) px-2 py-0.5 text-[10px]', c.conclusion === 'SUCCESS' ? 'text-green-400' : c.conclusion === 'FAILURE' ? 'text-red-400' : 'text-(--ui-text-tertiary)'), children: String(c?.conclusion || c?.status || 'pending') + ' ' + String(c?.name || c?.context || 'check') })) : jsx('span', { className: 'text-(--ui-text-tertiary)', style: ST_MUTED, children: 'No checks reported yet' }) }),
-        ] }),
-      ] }),
-      item.kind === 'pr' && item.state === 'OPEN' ? jsxs('section', { className: 'rounded-2xl border border-(--ui-stroke-secondary) bg-(--ui-bg-quaternary) p-3', style: ST_CARD, children: [
-        jsx('h3', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-accent)', style: ST_ACCENT, children: 'Merge' }),
-        jsx('div', { className: 'mt-2', children: jsxs('div', { className: 'flex flex-col gap-2', children: [
-          jsx(Select, { value: mergeChoice, onValueChange: v => { if (mergeMethodOk(v)) { setMergeChoice(v); setPendingMerge(v) } }, children: [
-            jsx(SelectTrigger, { className: 'h-8 w-full rounded-md border px-3 text-[11px]', style: { ...ST_CARD, ...ST_TEXT }, children: jsx(SelectValue, { placeholder: 'Choose merge method...' }) }),
-            jsxs(SelectContent, { children: [
-              jsx(SelectItem, { value: 'merge', children: 'Create merge commit' }),
-              jsx(SelectItem, { value: 'squash', children: 'Squash and merge' }),
-              jsx(SelectItem, { value: 'rebase', children: 'Rebase and merge' }),
-            ] }),
-          ] }),
-          pendingMerge ? jsxs('div', { className: 'flex flex-wrap items-center gap-2 rounded-xl border p-2', style: ST_DEEP, children: [
-            jsx('span', { className: 'text-[11px]', style: ST_TEXT, children: `Merge this PR (${pendingMerge})? This cannot be undone.` }),
-            jsx(PBtn, { kind: 'primary', disabled: busy, onClick: act(async () => { await runMerge(item, pendingMerge); setPendingMerge(''); setMergeChoice(''); await queryClient.invalidateQueries({ queryKey: [ID, 'items'] }) }), children: 'Confirm merge' }),
-            jsx(PBtn, { kind: 'secondary', onClick: () => { setPendingMerge(''); setMergeChoice('') }, children: 'Cancel' }),
+      jsxs('div', { className: 'flex shrink-0 items-center gap-0.5', children: [
+        (() => { try { return jsx(CopyButton, { appearance: 'icon', buttonSize: 'icon-sm', label: 'Copy checkout command', text: formatCheckoutCmd(item) }) } catch { return null } })(),
+        jsx(Tip, { label: 'Open on GitHub', children: jsx(PBtn, {
+          kind: 'icon', 'aria-label': 'Open on GitHub',
+          onClick: () => { if (externalUrlOk(item.url)) { void pluginCtx?.os?.openExternal?.(item.url) } else { host.notify?.({ kind: 'error', message: 'Refusing to open a non-GitHub URL.' }) } },
+          children: jsx(Codicon, { name: 'link-external', size: '0.9rem' }),
+        }) }),
+        jsxs(Popover, { open: moreOpen, onOpenChange: setMoreOpen, children: [
+          jsx(PopoverTrigger, { asChild: true, children: jsx(PBtn, { kind: 'icon', 'aria-label': 'More actions', children: jsx(Codicon, { name: 'ellipsis', size: '0.95rem' }) }) }),
+          moreOpen ? jsxs(PopoverContent, { variant: 'menu', align: 'end', side: 'bottom', sideOffset: 6, className: 'gt-menu w-48', onOpenAutoFocus: e => e.preventDefault(), children: [
+            jsx(MenuRow, {
+              icon: 'link',
+              label: 'Link open session…',
+              onClick: () => { setMoreOpen(false); setExtDialog('link') },
+            }),
+            jsx(MenuDivider, {}),
+            jsx(MenuRow, {
+              icon: stateVal === 'OPEN' ? 'close' : 'reopen',
+              label: stateVal === 'OPEN' ? `Close ${item.kind === 'pr' ? 'PR' : 'issue'}` : `Reopen ${item.kind === 'pr' ? 'PR' : 'issue'}`,
+              danger: stateVal === 'OPEN',
+              disabled: busy,
+              onClick: () => { setMoreOpen(false); void act(async () => { await setItemState(item, stateVal === 'OPEN' ? 'close' : 'reopen'); await queryClient.invalidateQueries({ queryKey: [ID, 'items'] }) })() },
+            }),
           ] }) : null,
-        ] }) }),
-      ] }) : null,
-      jsxs('section', { className: 'rounded-2xl border border-(--ui-stroke-secondary) bg-(--ui-bg-quaternary) p-3', style: ST_CARD, children: [
-        jsx('h3', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-accent)', style: ST_ACCENT, children: 'Description' }),
-        viewError ? jsx('div', { className: 'mt-2 break-words text-[11px] text-red-400', children: `Detail failed: ${viewError}` }) : null,
-        jsx('div', { className: 'mt-2 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-(--ui-text-primary)', style: ST_TEXT, children: view.isLoading ? 'Loading...' : (detail.body || 'No description.') }),
+        ] }),
       ] }),
-      comments.length ? jsxs('section', { className: 'rounded-2xl border border-(--ui-stroke-secondary) bg-(--ui-bg-quaternary) p-3', style: ST_CARD, children: [
-        jsx('h3', { className: 'text-[10px] font-semibold uppercase tracking-wider text-(--ui-accent)', style: ST_ACCENT, children: 'Comments (' + comments.length + ')' }),
-        jsxs('div', { className: 'mt-2 space-y-2', children: comments.filter(Boolean).map((c, i) => jsxs('div', { key: i, className: 'rounded-xl border border-(--ui-stroke-secondary) bg-(--ui-bg-tertiary) p-2', style: ST_DEEP, children: [
-          jsx('div', { className: 'text-[10px] text-(--ui-text-tertiary)', style: ST_MUTED, children: String(typeof c.author === 'string' ? c.author : (c.author?.login || c.user?.login || 'unknown')) + ' · ' + String(c.createdAt || c.created_at || '') }),
-          jsx('div', { className: 'mt-1 whitespace-pre-wrap break-words text-[12px] leading-relaxed text-(--ui-text-primary)', style: ST_TEXT, children: String(c.body ?? '') }),
-        ] })) }),
+    ] }),
+    /* Main reading column */
+    jsx(ScrollArea, { className: 'min-h-0 flex-1', children: jsxs('div', { className: 'mx-auto flex w-full max-w-[760px] flex-col gap-5 px-5 pt-5 pb-10', children: [
+      /* Editorial title + subtitle */
+      jsxs('div', { children: [
+        jsx('h1', { className: 'text-[19px] font-semibold leading-[1.28] tracking-[-0.022em] break-words', style: ST_TEXT, children: detail.title || item.title }),
+        jsxs('div', { className: 'mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]', style: ST_MUTED, children: [
+          jsx('span', { className: 'font-medium', style: { color: 'var(--ui-text-secondary)' }, children: authorName }),
+          createdRaw ? [
+            jsx('span', { key: 'dot1', style: ST_FAINT, children: '·' }),
+            jsx('span', { key: 'cr', title: formatFullDate(createdRaw), children: `opened ${formatShortDate(createdRaw)}` }),
+          ] : null,
+          updatedRaw && updatedRaw !== createdRaw ? [
+            jsx('span', { key: 'dot2', style: ST_FAINT, children: '·' }),
+            jsx('span', { key: 'up', title: formatFullDate(updatedRaw), children: `updated ${formatShortDate(updatedRaw)}` }),
+          ] : null,
+          (detail.headRefName && detail.baseRefName) ? [
+            jsx('span', { key: 'dot3', style: ST_FAINT, children: '·' }),
+            jsx('span', { key: 'br', className: 'gt-mono rounded-full px-2 py-0.5 text-[11px]', style: { backgroundColor: 'var(--gt-tonal)', color: 'var(--ui-text-secondary)' }, children: `${detail.headRefName} → ${detail.baseRefName}` }),
+          ] : null,
+        ] }),
+        /* Clean single primary action row */
+        jsxs('div', { className: 'mt-4 flex flex-wrap items-center gap-2', children: [
+          jsx(StartWorktreeButton, {
+            item,
+            linkedSid,
+            knownWorktrees: detailWt.data,
+            prominent: true,
+            externalDialog: extDialog,
+            onExternalDialogChange: setExtDialog,
+          }),
+          item.kind === 'pr' && stateVal === 'OPEN' ? (pendingApprove ? jsxs('div', { className: 'inline-flex items-center gap-1.5', children: [
+            jsx(PBtn, { kind: 'primary', disabled: busy, onClick: act(async () => { await runApprove(item); setPendingApprove(false); await queryClient.invalidateQueries({ queryKey: [ID, 'items'] }) }), children: 'Confirm approve' }),
+            jsx(PBtn, { kind: 'ghost', onClick: () => setPendingApprove(false), children: 'Cancel' }),
+          ] }) : jsx(PBtn, { kind: 'tonal', disabled: busy, onClick: () => setPendingApprove(true), children: 'Approve' })) : null,
+          item.kind === 'pr' && stateVal === 'OPEN' ? jsxs(Popover, { open: mergeOpen, onOpenChange: setMergeOpen, children: [
+            jsx(PopoverTrigger, { asChild: true, children: jsxs(PBtn, { kind: 'secondary', disabled: busy, children: [
+              jsx('span', { children: 'Merge' }),
+              jsx(Codicon, { name: 'chevron-down', size: '0.8rem' }),
+            ] }) }),
+            mergeOpen ? jsxs(PopoverContent, { variant: 'menu', align: 'start', side: 'bottom', sideOffset: 6, className: 'gt-menu w-52', onOpenAutoFocus: e => e.preventDefault(), children: [
+              jsx(MenuRow, { icon: 'git-merge', label: 'Merge commit', onClick: () => { setMergeOpen(false); setPendingMerge('merge') } }),
+              jsx(MenuRow, { icon: 'git-merge', label: 'Squash and merge', onClick: () => { setMergeOpen(false); setPendingMerge('squash') } }),
+              jsx(MenuRow, { icon: 'git-merge', label: 'Rebase and merge', onClick: () => { setMergeOpen(false); setPendingMerge('rebase') } }),
+            ] }) : null,
+          ] }) : null,
+        ] }),
+        pendingMerge ? jsxs('div', {
+          className: 'mt-3 flex flex-wrap items-center gap-2 rounded-2xl px-3.5 py-2.5 text-[12.5px]',
+          style: { backgroundColor: 'color-mix(in srgb, var(--gt-warn) 12%, transparent)', boxShadow: '0 0 0 1px color-mix(in srgb, var(--gt-warn) 30%, transparent)' },
+          children: [
+            jsx('span', { className: 'flex-1 font-medium', style: ST_TEXT, children: `Confirm ${pendingMerge} merge? This cannot be undone.` }),
+            jsx(PBtn, { kind: 'ghost', size: 'sm', onClick: () => setPendingMerge(''), children: 'Cancel' }),
+            jsx(PBtn, { kind: 'primary', size: 'sm', disabled: busy, onClick: act(async () => { await runMerge(item, pendingMerge); setPendingMerge(''); await queryClient.invalidateQueries({ queryKey: [ID, 'items'] }) }), children: 'Confirm merge' }),
+          ],
+        }) : null,
+        err ? jsx('div', { className: 'mt-3 rounded-xl px-3 py-2 text-[12px]', style: { backgroundColor: 'color-mix(in srgb, var(--gt-danger) 12%, transparent)', color: 'var(--gt-danger)' }, children: err }) : null,
+      ] }),
+      /* Minimal metadata strip — only renders fields that actually exist */
+      hasMeta ? jsxs('div', { className: 'flex flex-col gap-2 py-3', style: { borderTop: '1px solid var(--gt-divider)', borderBottom: '1px solid var(--gt-divider)' }, children: [
+        jsxs('div', { className: 'flex flex-wrap items-center gap-1.5', children: [
+          checks.length ? jsxs('button', {
+            type: 'button',
+            className: 'gt-chip',
+            onClick: () => setChecksOpen(v => !v),
+            style: { backgroundColor: `color-mix(in srgb, ${ciColor} 13%, transparent)`, color: ciColor },
+            children: [
+              jsx('span', { style: { width: 6, height: 6, borderRadius: 9999, backgroundColor: ciColor, display: 'inline-block' } }),
+              jsx('span', { children: ci.label || `${checks.length} checks` }),
+              jsx(Codicon, { name: checksOpen ? 'chevron-up' : 'chevron-down', size: '0.72rem' }),
+            ],
+          }) : null,
+          ...labels.map((l, i) => jsx(LabelChip, { label: String(typeof l === 'string' ? l : (l?.name ?? 'label')) }, `lbl-${i}`)),
+          assignees.length ? jsxs('span', { className: 'inline-flex items-center gap-1 text-[11.5px]', style: ST_MUTED, children: [
+            jsx(Codicon, { name: 'person', size: '0.78rem' }),
+            assignees.map(a => String(typeof a === 'string' ? a : (a?.login || a?.name || ''))).filter(Boolean).join(', '),
+          ] }) : null,
+          reviewers.length ? jsxs('span', { className: 'inline-flex items-center gap-1 text-[11.5px]', style: ST_MUTED, children: [
+            jsx(Codicon, { name: 'eye', size: '0.78rem' }),
+            reviewers.map(r => String(typeof r === 'string' ? r : (r?.login || r?.name || ''))).filter(Boolean).join(', '),
+          ] }) : null,
+        ] }),
+        (checksOpen && checks.length) ? jsx('div', { className: 'mt-1 flex flex-col gap-1', children: checks.map((c, i) => {
+          const concl = String(c?.conclusion || c?.status || 'pending').toUpperCase()
+          const cColor = concl === 'SUCCESS' ? 'var(--gt-ok)' : (concl === 'FAILURE' || concl === 'ERROR') ? 'var(--gt-danger)' : 'var(--gt-warn)'
+          return jsxs('div', { key: i, className: 'flex items-center gap-2 rounded-lg px-2 py-1 text-[12px]', style: { backgroundColor: 'var(--gt-tonal)' }, children: [
+            jsx('span', { style: { width: 6, height: 6, borderRadius: 9999, backgroundColor: cColor, flexShrink: 0 } }),
+            jsx('span', { className: 'min-w-0 flex-1 truncate', style: ST_TEXT, children: String(c?.name || c?.context || 'check') }),
+            jsx('span', { className: 'gt-mono text-[10.5px]', style: { color: cColor }, children: concl.toLowerCase() }),
+          ] })
+        }) }) : null,
+      ] }) : jsx('div', { style: { height: 1, backgroundColor: 'var(--gt-divider)' } }),
+      /* Open prose description — no unnecessary box */
+      jsxs('section', { children: [
+        viewError ? jsx('div', { className: 'mb-2 rounded-xl px-3 py-2 text-[12px]', style: { backgroundColor: 'color-mix(in srgb, var(--gt-danger) 12%, transparent)', color: 'var(--gt-danger)' }, children: `Detail failed: ${viewError}` }) : null,
+        view.isLoading
+          ? jsxs('div', { className: 'space-y-2', children: [
+              jsx(Skeleton, { className: 'h-4 w-4/5 rounded-lg' }),
+              jsx(Skeleton, { className: 'h-4 w-3/5 rounded-lg' }),
+            ] })
+          : jsx('div', { className: 'whitespace-pre-wrap break-words text-[13.5px] leading-[1.65]', style: { color: detail.body ? 'var(--ui-text-primary)' : 'var(--ui-text-quaternary)' }, children: detail.body || 'No description provided.' }),
+      ] }),
+      /* Minimal comment thread */
+      comments.length ? jsxs('section', { className: 'flex flex-col gap-2.5 pt-2', style: { borderTop: '1px solid var(--gt-divider)' }, children: [
+        jsxs('div', { className: 'flex items-center gap-2', children: [
+          jsx('h2', { className: 'text-[12px] font-semibold', style: { color: 'var(--ui-text-secondary)' }, children: 'Comments' }),
+          jsx('span', { className: 'gt-nums rounded-full px-1.5 py-px text-[10.5px] font-medium', style: { backgroundColor: 'var(--gt-tonal)', color: 'var(--ui-text-tertiary)' }, children: comments.length }),
+        ] }),
+        jsxs('div', { className: 'flex flex-col gap-2', children: comments.filter(Boolean).map((c, i) => {
+          const ts = c.createdAt || c.created_at || ''
+          return jsxs('div', { key: i, className: 'rounded-2xl px-3.5 py-2.5', style: { backgroundColor: 'var(--gt-card)', boxShadow: '0 0 0 1px var(--gt-card-ring)' }, children: [
+            jsxs('div', { className: 'flex items-center gap-2 text-[11.5px]', style: ST_MUTED, children: [
+              jsx('span', { className: 'font-semibold', style: { color: 'var(--ui-text-secondary)' }, children: String(typeof c.author === 'string' ? c.author : (c.author?.login || c.user?.login || 'unknown')) }),
+              ts ? jsx('span', { className: 'gt-nums', style: ST_FAINT, title: formatFullDate(ts), children: formatShortDate(ts) }) : null,
+            ] }),
+            jsx('div', { className: 'mt-1.5 whitespace-pre-wrap break-words text-[13px] leading-[1.6]', style: ST_TEXT, children: String(c.body ?? '') }),
+          ] })
+        }) }),
       ] }) : null,
     ] }) }),
-    jsxs('div', { className: 'shrink-0 border-t border-(--ui-stroke-secondary) bg-(--ui-bg-quaternary) p-2', style: ST_CARD, children: [
-      jsx(Textarea, { value: body, onChange: e => setBody(e.target.value), placeholder: 'Write a comment...', className: 'min-h-[64px] rounded-xl text-xs' }),
-      jsxs('div', { className: 'mt-2 flex items-center gap-2', children: [
-        jsx(PBtn, { kind: 'primary', disabled: busy || !body.trim(),
-          onClick: act(async () => { await postComment(item, body); setBody('') }), children: 'Comment' }),
-        err ? jsx('span', { className: 'text-[10px] text-red-400', children: err }) : null,
+    /* Translucent bottom comment composer */
+    jsxs('div', { className: 'gt-chrome-bottom shrink-0 px-3 py-2.5', children: [
+      jsxs('div', { className: 'mx-auto flex max-w-[760px] items-end gap-2', children: [
+        jsx(Textarea, {
+          value: body,
+          onChange: e => setBody(e.target.value),
+          placeholder: 'Write a comment…',
+          className: 'gt-field min-h-[40px] max-h-36 flex-1 resize-none py-2.5 text-[12.5px]',
+        }),
+        jsx(PBtn, {
+          kind: 'primary',
+          disabled: busy || !body.trim(),
+          onClick: act(async () => { await postComment(item, body); setBody(''); await queryClient.invalidateQueries({ queryKey: [ID, 'view', item.repo, item.number, item.kind] }) }),
+          children: busy ? 'Sending…' : 'Comment',
+        }),
       ] }),
     ] }),
   ] })
 }
 function TasksPage() {
+  useEffect(() => { ensureStyles() }, [])
   const selected = useValue($selectedTask)
   if (selected) return jsx(TaskDetail, { item: selected, onClose: () => $selectedTask.set(null) }, cardKey(selected))
   return jsx(TasksView, {})
@@ -3093,18 +3712,19 @@ function TasksPage() {
 function DataSourceButton() {
   const [open, setOpen] = useState(false)
   const src = useValue($dataSource)
-  const label = !src?.token && (src?.mode || 'auto') !== 'gh' ? 'Set token' : `Source: ${(src?.mode || 'auto') === 'gh' ? 'gh' : (src?.mode || 'auto') === 'api' ? 'API' : 'Auto'}`
+  const label = !src?.token && (src?.mode || 'auto') !== 'gh' ? 'Set token' : `${(src?.mode || 'auto') === 'gh' ? 'gh' : (src?.mode || 'auto') === 'api' ? 'API' : 'Auto'}`
   return jsxs('div', { children: [
-    jsx(PBtn, { kind: 'secondary', onClick: () => setOpen(true), children: label }),
+    jsx(PBtn, { kind: 'ghost', size: 'sm', onClick: () => setOpen(true), children: label }),
     open ? jsx(Dialog, { open: true, onOpenChange: o => { if (!o) setOpen(false) }, children:
-      jsx(DialogContent, { onClick: e => e.stopPropagation(), className: 'max-w-md', style: MONO_STYLE, children: [
-        jsx(DialogHeader, { children: jsx(DialogTitle, { children: 'Data source' }) }),
+      jsx(DialogContent, { onClick: e => e.stopPropagation(), className: 'gt-dialog max-w-md', children: [
+        jsx(DialogHeader, { children: jsx(DialogTitle, { className: 'text-[16px] font-semibold tracking-[-0.015em]', children: 'Data source' }) }),
         jsx(DataSourceSettings, {}),
       ] }) }) : null,
   ] })
 }
 
 function RepoSettings() {
+  useEffect(() => { ensureStyles() }, [])
   const repos = useValue($selectedRepos)
   const [q, setQ] = useState('')
   const list = useQuery({ queryKey: [ID, 'gh-repos'], queryFn: () => listUserRepos(50), staleTime: 600_000 })
@@ -3113,20 +3733,24 @@ function RepoSettings() {
     [list.data, q]
   )
   const toggle = repo => persistRepos(pluginCtx, repos.includes(repo) ? repos.filter(r => r !== repo) : [...repos, repo])
-  return jsxs('div', { className: 'flex flex-col gap-2 p-3', style: MONO_STYLE, children: [
-    jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Repositories shown in the Tasks view' }),
-    jsx(SearchField, { value: q, onChange: setQ, placeholder: 'Filter repositories...' }),
-    jsx('div', { className: 'flex min-h-0 flex-1 flex-col gap-1 overflow-auto', children:
-      available.map(r => jsx('label', { key: r.repo, className: 'flex items-center gap-2 text-xs', children: [
+  return jsxs('div', { className: 'gt-root flex flex-col gap-3 p-4', children: [
+    jsx('div', { className: 'text-[12.5px]', style: ST_MUTED, children: 'Repositories shown in the Tasks view.' }),
+    jsxs('div', { className: 'gt-search-wrap', children: [
+      jsx(Codicon, { name: 'search', size: '0.82rem', style: { color: 'var(--ui-text-quaternary)', flexShrink: 0 } }),
+      jsx('input', { type: 'search', value: q, onChange: e => setQ(e.target.value), placeholder: 'Filter repositories…', className: 'gt-search-input' }),
+    ] }),
+    jsx('div', { className: 'flex min-h-0 flex-1 flex-col gap-0.5 overflow-auto', children:
+      available.map(r => jsxs('label', { key: r.repo, className: 'gt-menu-row', children: [
         jsx(Checkbox, { checked: repos.includes(r.repo), onCheckedChange: () => toggle(r.repo) }),
-        jsx('span', { className: 'truncate', children: r.repo }),
-        r.private ? jsx('span', { className: 'text-[9px] text-(--ui-text-quaternary)', children: 'private' }) : null,
+        jsx('span', { className: 'min-w-0 flex-1 truncate', children: r.repo }),
+        r.private ? jsx('span', { className: 'rounded-full px-1.5 py-px text-[10px]', style: { backgroundColor: 'var(--gt-tonal)', color: 'var(--ui-text-quaternary)' }, children: 'private' }) : null,
       ] }))
     }),
   ] })
 }
 
 function DataSourceSettings() {
+  useEffect(() => { ensureStyles() }, [])
   const src = useValue($dataSource)
   const [mode, setMode] = useState(src?.mode || 'auto')
   const [token, setToken] = useState(src?.token || '')
@@ -3136,7 +3760,7 @@ function DataSourceSettings() {
     $dataSource.set(clean)
     try { pluginCtx?.storage.set(STORAGE_KEY_SOURCE, clean) } catch {}
     resetShellProbe()
-    setMsg('Saved. The new source applies on the next load.')
+    setMsg('Saved — applies on next refresh.')
     setTimeout(() => setMsg(''), 3000)
   }
   const testToken = async () => {
@@ -3145,7 +3769,7 @@ function DataSourceSettings() {
     $dataSource.set({ mode: prev?.mode || 'auto', token: String(token || '').trim() })
     try {
       const me = await ghApi('/user')
-      setMsg(`Token OK — signed in as ${me?.login || 'unknown'}.`)
+      setMsg(`Connected as ${me?.login || 'unknown'}.`)
     } catch (e) {
       setMsg(errorText(e))
     } finally {
@@ -3153,42 +3777,44 @@ function DataSourceSettings() {
       setTimeout(() => setMsg(''), 4000)
     }
   }
-  return jsx('div', { className: 'flex flex-col gap-2', children: [
-    jsx('p', { className: 'text-[11px] leading-relaxed', style: ST_MUTED, children: 'gh CLI is the default (no token, full checks). GitHub API needs a token (classic or fine-grained, repo scope) and is the automatic fallback when the shell is unavailable. The API path cannot show review results on cards, only in the detail.' }),
-    jsxs('label', { className: 'flex flex-col gap-1 text-[11px]', style: ST_TEXT, children: [
+  return jsxs('div', { className: 'gt-root flex flex-col gap-3', children: [
+    jsx('p', { className: 'text-[12px] leading-relaxed', style: ST_MUTED, children: 'Uses the gh CLI by default. Provide a GitHub token (repo scope) to enable the REST API fallback when shell access is unavailable.' }),
+    jsxs('label', { className: 'flex flex-col gap-1.5 text-[12px] font-medium', style: { color: 'var(--ui-text-secondary)' }, children: [
       'Source',
       jsx(Select, { value: mode, onValueChange: v => setMode(v), children: [
-        jsx(SelectTrigger, { className: 'h-8 w-full rounded-md border px-3 text-[11px]', style: { ...ST_CARD, ...ST_TEXT }, children: jsx(SelectValue, { placeholder: 'Source…' }) }),
-        jsxs(SelectContent, { children: [
-          jsx(SelectItem, { value: 'auto', children: 'Auto (gh when the shell answers, API otherwise)' }),
+        jsx(SelectTrigger, { className: 'gt-field h-9', children: jsx(SelectValue, { placeholder: 'Source…' }) }),
+        jsxs(SelectContent, { className: 'gt-menu', children: [
+          jsx(SelectItem, { value: 'auto', children: 'Auto (gh, fallback to API)' }),
           jsx(SelectItem, { value: 'gh', children: 'gh CLI only' }),
           jsx(SelectItem, { value: 'api', children: 'GitHub API only' }),
         ] }),
       ] }),
     ] }),
-    jsxs('label', { className: 'flex flex-col gap-1 text-[11px]', style: ST_TEXT, children: [
-      'GitHub token (stored only in this browser)',
-      jsx(Input, { type: 'password', value: token, onChange: e => setToken(e.target.value), placeholder: 'ghp_… / github_pat_…', className: 'h-8 w-full rounded-md border px-3 text-[11px]', style: { ...ST_CARD, ...ST_TEXT } }),
+    jsxs('label', { className: 'flex flex-col gap-1.5 text-[12px] font-medium', style: { color: 'var(--ui-text-secondary)' }, children: [
+      'GitHub token',
+      jsx(Input, { type: 'password', value: token, onChange: e => setToken(e.target.value), placeholder: 'ghp_… / github_pat_…', className: 'gt-field gt-mono h-9' }),
+      jsx('span', { className: 'text-[11px] font-normal', style: ST_FAINT, children: 'Stored locally in browser plugin storage.' }),
     ] }),
-    jsxs('div', { className: 'flex gap-2', children: [
+    jsxs('div', { className: 'mt-1 flex items-center gap-2', children: [
       jsx(PBtn, { kind: 'primary', onClick: save, children: 'Save' }),
       jsx(PBtn, { kind: 'secondary', onClick: () => { void testToken() }, children: 'Test token' }),
+      msg ? jsx('span', { className: 'text-[11.5px]', style: ST_MUTED, children: msg }) : null,
     ] }),
-    msg ? jsx('p', { className: 'text-[11px]', style: ST_MUTED, children: msg }) : null,
   ] })
 }
 
 function CloneRootsSettings() {
+  useEffect(() => { ensureStyles() }, [])
   const roots = useValue($cloneRoots)
   const [text, setText] = useState(roots.join('\n'))
   const [saved, setSaved] = useState(false)
-  return jsxs('div', { className: 'flex flex-col gap-2 p-3', style: MONO_STYLE, children: [
-    jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Folders scanned for local git checkouts (one per line, ~ allowed)' }),
-    jsx(Textarea, { value: text, onChange: e => { setText(e.target.value); setSaved(false) }, className: 'min-h-[120px] font-mono text-xs' }),
+  return jsxs('div', { className: 'gt-root flex flex-col gap-3 p-4', children: [
+    jsx('div', { className: 'text-[12.5px]', style: ST_MUTED, children: 'Folders scanned for local git checkouts (one per line, ~ allowed).' }),
+    jsx(Textarea, { value: text, onChange: e => { setText(e.target.value); setSaved(false) }, className: 'gt-field gt-mono min-h-[120px] p-3 text-[12px]' }),
     jsxs('div', { className: 'flex items-center gap-2', children: [
       jsx(PBtn, { kind: 'primary', onClick: () => { persistCloneRoots(pluginCtx, text); setText($cloneRoots.get().join('\n')); setSaved(true) }, children: 'Save' }),
-      jsx(PBtn, { kind: 'secondary', onClick: () => { setText(DEFAULT_CLONE_ROOTS.join('\n')); setSaved(false) }, children: 'Reset to defaults' }),
-      saved ? jsx('span', { className: 'text-[10px] text-(--ui-text-quaternary)', children: 'Saved.' }) : null,
+      jsx(PBtn, { kind: 'ghost', onClick: () => { setText(DEFAULT_CLONE_ROOTS.join('\n')); setSaved(false) }, children: 'Reset defaults' }),
+      saved ? jsx('span', { className: 'text-[11.5px]', style: { color: 'var(--gt-ok)' }, children: 'Saved' }) : null,
     ] }),
   ] })
 }
@@ -3197,19 +3823,22 @@ function TasksStatusChip() {
   const repos = useValue($selectedRepos)
   const q = useRepoItems()
   const n = (q.data || []).filter(i => i.state === 'OPEN').length
-  return jsx(Tip, { label: `${n} open across ${repos.length} repos`, children: jsx('button', {
+  return jsx(Tip, { label: `${n} open across ${repos.length} repos`, children: jsxs('button', {
     type: 'button',
-    className: cn('inline-flex h-full items-center gap-1 px-1.5 text-[0.6875rem] text-(--ui-text-tertiary) hover:text-foreground'),
-    style: MONO_STYLE,
+    className: 'gt-nums inline-flex h-full items-center gap-1.5 px-2 text-[11px] font-medium transition-colors',
+    style: { color: 'var(--ui-text-tertiary)', cursor: 'pointer', background: 'transparent', border: 0 },
     onClick: () => host.navigate(TASKS_ROUTE),
-    children: `${n} open`,
+    children: [
+      jsx('span', { style: { width: 6, height: 6, borderRadius: 9999, backgroundColor: n > 0 ? 'var(--ui-accent)' : 'var(--ui-text-quaternary)', display: 'inline-block' } }),
+      `${n} open`,
+    ],
   }) })
 }
 
 function TasksView() {
-  return jsxs('div', { className: 'flex h-full min-h-0 flex-col bg-(--ui-bg-editor)', style: { ...MONO_STYLE, ...ST_PAGE }, children: [
-    jsx(RepoPicker, {}),
-    jsx(TasksToolbar, {}),
+  useEffect(() => { ensureStyles() }, [])
+  return jsxs('div', { className: 'gt-root flex h-full min-h-0 flex-col', style: ST_PAGE, children: [
+    jsx(TasksHeader, {}),
     jsx('div', { className: 'min-h-0 flex-1', children: jsx(TasksList, {}) }),
   ] })
 }
@@ -3239,29 +3868,55 @@ function RepoPicker() {
     [repos, q]
   )
   const toggle = repo => persistRepos(pluginCtx, selected.includes(repo) ? selected.filter(r => r !== repo) : [...selected, repo])
-  return jsxs('div', { className: 'relative z-10 shrink-0 border-b border-(--ui-stroke-secondary) px-2 py-1.5', style: MONO_STYLE, children: [
-    jsxs('div', { className: 'flex items-center gap-2', children: [
-      jsx('span', { className: 'text-[11px] font-medium text-(--ui-text-tertiary)', children: 'Repositories' }),
-      jsx(PBtn, { kind: 'secondary', onClick: () => setOpen(!open), children: `${selected.length} selected` }),
-      selected.length > 0 ? jsx('button', { type: 'button', className: 'text-[10px] text-(--ui-text-quaternary)', onClick: () => persistRepos(pluginCtx, []), children: 'clear' }) : null,
-      jsx('div', { className: 'ml-auto flex items-center gap-1', children: [
-        jsx(DataSourceButton, {}),
-        jsx(NewWorktreeButton, {}),
+  const label = selected.length === 0 ? 'Repos' : `${selected.length} ${selected.length === 1 ? 'repo' : 'repos'}`
+  return jsxs(Popover, { open, onOpenChange: setOpen, children: [
+    jsx(PopoverTrigger, { asChild: true, children: jsxs(PBtn, {
+      kind: selected.length ? 'secondary' : 'tonal',
+      size: 'sm',
+      'aria-label': 'Select repositories',
+      children: [
+        jsx(Codicon, { name: 'repo', size: '0.82rem' }),
+        jsx('span', { className: 'gt-nums', children: label }),
+        jsx(Codicon, { name: 'chevron-down', size: '0.75rem', style: { opacity: 0.65 } }),
+      ],
+    }) }),
+    open ? jsxs(PopoverContent, { variant: 'menu', align: 'start', side: 'bottom', sideOffset: 6, className: 'gt-menu w-72', onOpenAutoFocus: e => e.preventDefault(), children: [
+      jsxs('div', { className: 'flex items-center gap-1.5 px-1 pb-1.5', children: [
+        jsxs('div', { className: 'gt-search-wrap h-8 flex-1', children: [
+          jsx(Codicon, { name: 'search', size: '0.78rem', style: { color: 'var(--ui-text-quaternary)', flexShrink: 0 } }),
+          jsx('input', { type: 'search', value: q, onChange: e => setQ(e.target.value), placeholder: 'Filter repositories…', className: 'gt-search-input text-[12px]' }),
+        ] }),
+        selected.length > 0 ? jsx('button', {
+          type: 'button',
+          className: 'shrink-0 rounded-full px-2 py-1 text-[11px] font-medium',
+          style: { color: 'var(--ui-text-tertiary)', background: 'transparent', border: 0, cursor: 'pointer' },
+          onClick: () => persistRepos(pluginCtx, []),
+          children: 'Clear',
+        }) : null,
       ] }),
-    ] }),
-    open ? jsxs('div', { className: 'mt-1 rounded-lg border border-(--ui-stroke-secondary) bg-(--ui-bg-secondary) p-2 text-(--ui-text-primary) shadow-lg', children: [
-        jsx(SearchField, { value: q, onChange: setQ, placeholder: 'Filter repositories...' }),
-        jsx('div', { className: 'mt-2 max-h-80 overflow-auto', children:
-          loading ? jsx('div', { className: 'p-2 text-[11px] text-(--ui-text-tertiary)', children: 'Loading repositories...' }) :
-          error ? jsx('div', { className: 'p-2 text-[11px] text-red-400', children: error }) :
-          available.length === 0 ? jsx('div', { className: 'p-2 text-[11px] text-(--ui-text-tertiary)', children: 'No repositories found.' }) :
-          available.map(r => jsx('label', { key: r.repo, className: 'flex items-center gap-2 rounded px-2 py-1 text-xs hover:bg-(--ui-bg-tertiary)', children: [
-            jsx(Checkbox, { checked: selected.includes(r.repo), onCheckedChange: () => toggle(r.repo) }),
-            jsx('span', { className: 'truncate', children: r.repo }),
-            r.private ? jsx('span', { className: 'text-[9px] text-(--ui-text-quaternary)', children: 'private' }) : null,
-          ] }))
-        }),
-      ] }) : null,
+      jsx('div', { className: 'max-h-72 overflow-auto', children:
+        loading ? jsxs('div', { className: 'flex items-center gap-2 px-3 py-3 text-[12px]', style: ST_FAINT, children: [
+          jsx(Codicon, { name: 'loading~spin', size: '0.8rem' }),
+          'Loading…',
+        ] }) :
+        error ? jsx('div', { className: 'px-3 py-2 text-[12px]', style: { color: 'var(--gt-danger)' }, children: error }) :
+        available.length === 0 ? jsx('div', { className: 'px-3 py-3 text-[12px]', style: ST_FAINT, children: 'No repositories found' }) :
+        available.map(r => {
+          const checked = selected.includes(r.repo)
+          return jsxs('button', {
+            type: 'button', key: r.repo,
+            className: 'gt-menu-row',
+            style: checked ? { backgroundColor: 'var(--gt-accent-tonal)', color: 'var(--ui-accent)' } : undefined,
+            onClick: () => toggle(r.repo),
+            children: [
+              jsx(Codicon, { name: checked ? 'pass-filled' : 'circle-large-outline', size: '0.9rem', style: { color: checked ? 'var(--ui-accent)' : 'var(--ui-text-quaternary)', flexShrink: 0 } }),
+              jsx('span', { className: 'min-w-0 flex-1 truncate', children: r.repo }),
+              r.private ? jsx(Codicon, { name: 'lock', size: '0.75rem', style: { opacity: 0.45, flexShrink: 0 } }) : null,
+            ],
+          })
+        })
+      }),
+    ] }) : null,
   ] })
 }
 
@@ -3280,6 +3935,7 @@ export default {
   name: 'Git Tasks',
   register(ctx) {
     pluginCtx = ctx
+    ensureStyles()
     loadPersisted(ctx)
     ctx.register({
       id: 'pane', area: PANES_AREA_LIT, title: 'Tasks',
