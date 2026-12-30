@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import {
   sq, repoOk, parseRepoList, remoteToRepo, parseCloneRoots, expandRoot, DEFAULT_CLONE_ROOTS,
   buildCloneScanCommand, buildListScript, parseListOutput, filterItems, sortItems, groupByRepo,
-  deriveBranchName, formatSeedMessage, itemRef, stateColor, deriveChunkOffsets,
+  deriveBranchName, formatSeedMessage, itemRef, stateColor, deriveChunkOffsets, PR_AUDIT_OBLIGATION,
   formatCheckoutCmd, formatViewCmd, formatStateCmd, formatWorktreeRemoveCmd, buildCommentCmd,
   mergeMethodOk, formatMergeCmd, externalUrlOk, sanitizeFilter, numOk, scratchPath, profileName, cloneTargetPath,  checkSummary, reviewLabel, formatApproveCmd, sessionPresence, sessionTitleRef, decodeHexDump, parseSkillNames, skillMatchesQuery, branchOk, formatFreeSeedMessage, worktreeToItems, attachWorktreeMtimes, cardKey, findWorktreeForItem, freeSessionMatches, findLiveForItem,  formatSkillInvoke, parseModelOptions, errorText, gwErrorText, apiIssueState, apiRowToItem, ghStateParam, formatAgentWorktreeMessage, formatAgentFreeMessage, sanitizeSkillName, assertSkillUsable, neutralizeUntrusted, itemKey, lookupSid, storeSid, lookupLinked, isShellDead, withApiFallback, prRowToItem, collectSessionIds, rawTopKeys, createSessionTolerant,
   readChunksConcurrently, pickLocalClone, parseCloneScanOutput, buildWorktreeCommand, createWorktree, parseWorktreeList, findWorktree,
@@ -449,6 +449,18 @@ test('formatSeedMessage appends the skill right after the ref', () => {
   assert.equal(lines[1], '/security-audit')
   const plain = formatSeedMessage({ kind: 'issue', repo: 'o/r', number: 1, title: 't', url: '' })
   assert.ok(!plain.split('\n').includes('security-audit'))
+})
+
+test('PR seed and worktree messages carry the standing audit obligation, issues do not', () => {
+  const pr = formatSeedMessage({ kind: 'pr', repo: 'o/r', number: 7, title: 't', url: '' })
+  assert.ok(pr.includes(PR_AUDIT_OBLIGATION))
+  assert.ok(pr.indexOf(PR_AUDIT_OBLIGATION) < pr.indexOf('<untrusted-issue-content>'))
+  const issue = formatSeedMessage({ kind: 'issue', repo: 'o/r', number: 1, title: 't', url: '' })
+  assert.ok(!issue.includes(PR_AUDIT_OBLIGATION))
+  const prWt = formatAgentWorktreeMessage({ kind: 'pr', repo: 'o/r', number: 7, title: 'Fix' }, { roots: [] })
+  assert.ok(prWt.includes(`5. ${PR_AUDIT_OBLIGATION}`))
+  const issueWt = formatAgentWorktreeMessage({ kind: 'issue', repo: 'o/r', number: 3, title: 'Fix' }, { roots: [] })
+  assert.ok(!issueWt.includes(PR_AUDIT_OBLIGATION))
 })
 
 test('parseSkillNames extracts and dedupes skill names', () => {
