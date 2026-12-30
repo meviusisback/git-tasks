@@ -1151,15 +1151,16 @@ export function resolveWorktreePathForItem(item, worktrees) {
 
 // Fallback dal vivo per il menu: se la query worktrees è stale/vuota, interroga
 // direttamente il clone locale del repo prima di dichiarare che il worktree manca.
-export async function findLocalWorktreePath(item) {
+export async function findLocalWorktreePath(item, { urgent = false, throwOnError = false } = {}) {
   if (!item) return null
   if (item.kind === 'worktree') return item.path || null
   try {
     const clones = await discoverLocalClones()
     const root = pickLocalClone(clones, item.repo)
     if (!root) return null
-    return findWorktreeForItem(await listWorktreesCached(root), item)
-  } catch {
+    return findWorktreeForItem(await listWorktreesCached(root, { urgent }), item)
+  } catch (e) {
+    if (throwOnError) throw e
     return null
   }
 }
@@ -1363,10 +1364,12 @@ export function buildGitFlowCommands({ item, path, branch, state, action } = {})
   return out
 }
 
-export async function fetchOpenPr(repo, branch) {
+export async function fetchOpenPr(repo, branch, { urgent = false, timeoutMs = 0 } = {}) {
   if (!repoOk(repo) || !branchOk(branch)) return null
   try {
-    const rows = await ghJson(`${GH} pr list --repo ${sq(repo)} --head ${sq(branch)} --state open --limit 1 --json number,url,title`)
+    const cmd = `${GH} pr list --repo ${sq(repo)} --head ${sq(branch)} --state open --limit 1 --json number,url,title`
+    const run = ghJson(cmd, { urgent })
+    const rows = timeoutMs > 0 ? await withTimeout(run, timeoutMs, 'PR lookup timed out') : await run
     const row = Array.isArray(rows) ? rows[0] : null
     const num = Number(row?.number)
     if (!Number.isSafeInteger(num)) return null
@@ -1374,14 +1377,16 @@ export async function fetchOpenPr(repo, branch) {
   } catch { return null }
 }
 
-export async function fetchCheckoutState(path, item) {
-  const raw = await sh(buildGitStateCommand(path, gitBaseCandidates(item)))
+export async function fetchCheckoutState(path, item, { urgent = false } = {}) {
+  const exec = urgent ? shUrgent : sh
+  const raw = await exec(buildGitStateCommand(path, gitBaseCandidates(item)))
   return parseGitState(raw)
 }
 
-async function listWorktrees(repoRoot) {
+async function listWorktrees(repoRoot, { urgent = false } = {}) {
   try {
-    const out = await sh(`git -C ${sq(repoRoot)} worktree list --porcelain`)
+    const exec = urgent ? shUrgent : sh
+    const out = await exec(`git -C ${sq(repoRoot)} worktree list --porcelain`)
     // `git worktree list` elenca per primo il checkout principale: non e' un
     // worktree e non deve mai risolvere per una card (sarebbe il working tree
     // dell'utente).
@@ -1391,13 +1396,14 @@ async function listWorktrees(repoRoot) {
 }
 
 const worktreeListCache = new Map()
-async function listWorktreesCached(repoRoot) {
+async function listWorktreesCached(repoRoot, { urgent = false } = {}) {
   const key = String(repoRoot || '')
   const hit = worktreeListCache.get(key)
-  if (hit && Date.now() - hit.at < 5_000) return hit.promise
-  const promise = listWorktrees(repoRoot)
-  worktreeListCache.set(key, { at: Date.now(), promise })
-  return promise
+  if (hit && Date.now() - hit.at < 5_000 && (!urgent || hit.settled || hit.urgent)) return hit.promise
+  const entry = { at: Date.now(), urgent, settled: false, promise: null }
+  entry.promise = listWorktrees(repoRoot, { urgent }).finally(() => { entry.settled = true })
+  worktreeListCache.set(key, entry)
+  return entry.promise
 }
 
 export function pickLocalClone(clones, repo) {
@@ -1496,13 +1502,55 @@ async function resolveShellSessionId(force = false) {
 // una dopo l'altra e il deadline di 30s di ognuna parte quando viene inviata. Con N repo in
 // parallelo (fetchRepoItemsGh, fetchWorktrees) l'ultima scade sempre: "request timed out
 // after 30s: shell.exec" -> "N repo(s) failed to load". Una chiamata alla volta tiene
-// ognuna dentro il proprio budget; il tempo totale non cambia (il gateway serializza gia').
-let shQueue = Promise.resolve()
+// ognuna dentro il proprio budget; le azioni interattive (shUrgent, shWrite) passano avanti
+// ai scan di background senza mai sovrapporre due shell.exec.
+let shInFlight = false
+const shHigh = []
+const shLow = []
+
+function drainSh() {
+  if (shInFlight) return
+  const next = shHigh.shift() || shLow.shift()
+  if (!next) return
+  shInFlight = true
+  Promise.resolve()
+    .then(next.fn)
+    .then(next.resolve, next.reject)
+    .finally(() => {
+      shInFlight = false
+      drainSh()
+    })
+}
+
+function enqueueSh(fn, priority = 'low') {
+  return new Promise((resolve, reject) => {
+    ;(priority === 'high' ? shHigh : shLow).push({ fn, resolve, reject })
+    drainSh()
+  })
+}
+
+export function withTimeout(promise, ms, message = 'Timed out') {
+  if (!(ms > 0)) return promise
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      reject(new Error(message))
+    }, ms)
+    Promise.resolve(promise).then(
+      v => { if (!settled) { settled = true; clearTimeout(timer); resolve(v) } },
+      e => { if (!settled) { settled = true; clearTimeout(timer); reject(e) } },
+    )
+  })
+}
 
 async function sh(cmd) {
-  const run = shQueue.then(() => shOne(cmd), () => shOne(cmd))
-  shQueue = run.then(() => {}, () => {})
-  return run
+  return enqueueSh(() => shOne(cmd), 'low')
+}
+
+async function shUrgent(cmd) {
+  return enqueueSh(() => shOne(cmd), 'high')
 }
 
 async function shOne(cmd) {
@@ -1528,9 +1576,7 @@ async function shOne(cmd) {
 // (il comando puo' essere arrivato lo stesso). Niente retry su un'altra sessione
 // e niente fallback all'API: l'errore torna al chiamante.
 async function shWrite(cmd) {
-  const run = shQueue.then(() => writeOnce(cmd), () => writeOnce(cmd))
-  shQueue = run.then(() => {}, () => {})
-  return run
+  return enqueueSh(() => writeOnce(cmd), 'high')
 }
 
 async function writeOnce(cmd) {
@@ -1541,8 +1587,9 @@ async function writeOnce(cmd) {
   return String(r.stdout || '').trim()
 }
 
-async function shHome() {
-  try { return (await sh('printf %s "$HOME"')).trim() } catch { return '' }
+async function shHome({ urgent = false } = {}) {
+  const exec = urgent ? shUrgent : sh
+  try { return (await exec('printf %s "$HOME"')).trim() } catch { return '' }
 }
 
 const SCRATCH_DIR_SH = '"$HOME/.hermes/cache/scratch"' // solo in doppie virgolette: la shell espande $HOME
@@ -1579,8 +1626,9 @@ async function shBig(cmd) {
   }
 }
 
-export async function ghJson(cmd) {
-  const out = await sh(cmd)
+export async function ghJson(cmd, { urgent = false } = {}) {
+  const exec = urgent ? shUrgent : sh
+  const out = await exec(cmd)
   if (!out) return null
   try { return JSON.parse(out) } catch { throw new Error('gh JSON parse failed: ' + out.slice(0, 300)) }
 }
@@ -1932,14 +1980,25 @@ export async function viewItemGh(item) {
   return detail
 }
 
-let clonesCache = { at: 0, data: null }
+let clonesCache = { at: 0, data: null, promise: null }
+export function resetClonesCache() {
+  clonesCache = { at: 0, data: null, promise: null }
+}
 export async function discoverLocalClones() {
   if (clonesCache.data && Date.now() - clonesCache.at < 60_000) return clonesCache.data
+  if (clonesCache.promise) return clonesCache.promise
   const roots = $cloneRoots.get()
-  const home = await shHome()
-  const out = parseCloneScanOutput(await sh(buildCloneScanCommand(roots, home)))
-  clonesCache = { at: Date.now(), data: out }
-  return out
+  const promise = (async () => {
+    const home = await shHome({ urgent: true })
+    const out = parseCloneScanOutput(await shUrgent(buildCloneScanCommand(roots, home)))
+    clonesCache = { at: Date.now(), data: out, promise: null }
+    return out
+  })()
+  clonesCache.promise = promise
+  promise.catch(() => {
+    if (clonesCache.promise === promise) clonesCache = { ...clonesCache, promise: null }
+  })
+  return promise
 }
 
 const BASEREF_SAFE = /^(?!-)[A-Za-z0-9_.\/-]+$/
@@ -2786,6 +2845,25 @@ function MenuDivider() {
   return jsx('div', { style: { height: 1, backgroundColor: 'var(--gt-divider)', margin: '4px 6px' } })
 }
 
+const CHECKOUT_TIMEOUT_MS = 12_000
+const PR_LOOKUP_TIMEOUT_MS = 5_000
+
+export function resolveCheckoutLoading(query) {
+  if (!query || query.data || query.isError) return false
+  return query.fetchStatus === 'fetching'
+}
+
+export function knownOpenPrForBranch(item, branch) {
+  if (item?.kind !== 'pr' || item?.state !== 'OPEN' || !numOk(item?.number)) return null
+  const b = String(branch || '')
+  const head = item.headRefName && !item.isCrossRepository ? String(item.headRefName) : ''
+  const derived = deriveBranchName(item)
+  if (!b || b === head || b === derived) {
+    return { number: Number(item.number), url: externalUrlOk(item.url) ? item.url : '' }
+  }
+  return null
+}
+
 function CardContextMenu({ item, path, onClose, onLinkSession }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -2793,18 +2871,34 @@ function CardContextMenu({ item, path, onClose, onLinkSession }) {
   const query = useQuery({
     queryKey: [ID, 'checkout', cardKey(item)],
     staleTime: 0,
+    retry: false,
+    networkMode: 'always',
     queryFn: async () => {
       let resolved = path || (item?.kind === 'worktree' ? item?.path || null : null)
-      if (!resolved) resolved = await findLocalWorktreePath(item)
-      if (!resolved) return { path: null, state: null, pr: null }
-      if (!path) {
-        try { void queryClient.invalidateQueries({ queryKey: [ID, 'worktrees'] }) } catch {}
+      if (!resolved) {
+        resolved = await withTimeout(
+          findLocalWorktreePath(item, { urgent: true, throwOnError: true }),
+          CHECKOUT_TIMEOUT_MS,
+          'Checkout check timed out',
+        )
       }
-      const state = await fetchCheckoutState(resolved, item)
-      let pr = null
-      if (state.isGit && state.branch) pr = await fetchOpenPr(item.repo, state.branch)
+      if (!resolved) return { path: null, state: null, pr: null }
+      const state = await withTimeout(
+        fetchCheckoutState(resolved, item, { urgent: true }),
+        CHECKOUT_TIMEOUT_MS,
+        'Checkout check timed out',
+      )
+      let pr = state.isGit ? knownOpenPrForBranch(item, state.branch) : null
+      if (!pr && state.isGit && state.branch) {
+        pr = await fetchOpenPr(item.repo, state.branch, { urgent: true, timeoutMs: PR_LOOKUP_TIMEOUT_MS })
+      }
       if (!pr && item?.kind === 'pr' && item?.state === 'OPEN' && numOk(item?.number)) {
         pr = { number: Number(item.number), url: externalUrlOk(item.url) ? item.url : '' }
+      }
+      if (!path) {
+        setTimeout(() => {
+          try { void queryClient.invalidateQueries({ queryKey: [ID, 'worktrees'] }) } catch {}
+        }, 0)
       }
       return { path: resolved, state, pr }
     },
@@ -2819,8 +2913,10 @@ function CardContextMenu({ item, path, onClose, onLinkSession }) {
   const resolvedPath = data?.path || path || null
   const state = data?.state || null
   const pr = data?.pr || null
-  const action = resolvedPath ? gitFlowForState(state, { pr, canPr: repoOk(item?.repo) }) : { kind: 'unavailable', label: 'Unavailable', hint: 'No worktree yet', steps: [] }
-  const loading = query.isLoading || (!query.data && !query.isError)
+  const action = resolvedPath ? gitFlowForState(state, { pr, canPr: repoOk(item?.repo) }) : { kind: 'unavailable', label: 'Unavailable', hint: 'No local worktree yet', steps: [] }
+  const loading = resolveCheckoutLoading(query)
+  const stalled = !loading && !query.data && !query.isError
+
   const openUrl = async url => {
     if (!externalUrlOk(url)) {
       host.notify?.({ kind: 'error', message: 'Refusing to open a non-GitHub URL.' })
@@ -2902,11 +2998,11 @@ function CardContextMenu({ item, path, onClose, onLinkSession }) {
         jsx(Codicon, { name: 'loading~spin', size: '0.8rem' }),
         'Checking…',
       ] }) : null,
-      query.isError ? jsxs('div', { className: 'flex flex-col gap-1', children: [
-        jsx('div', { className: 'px-2.5 py-1.5 text-[11.5px]', style: { color: 'var(--gt-danger)' }, children: 'Check failed' }),
+      (query.isError || stalled) ? jsxs('div', { className: 'flex flex-col gap-1', children: [
+        jsx('div', { className: 'break-words px-2.5 py-1.5 text-[11.5px]', style: { color: 'var(--gt-danger)' }, children: query.isError ? `Checkout check failed: ${errorText(query.error)}` : 'Checkout check did not finish.' }),
         jsx(MenuRow, { icon: 'refresh', label: 'Retry', onClick: () => query.refetch() }),
       ] }) : null,
-      (!loading && !query.isError && resolvedPath) ? [
+      (!loading && !query.isError && !stalled && resolvedPath) ? [
         jsx(MenuRow, {
           icon: actionIcon,
           label: busy ? 'Working…' : action.label,
@@ -2921,11 +3017,14 @@ function CardContextMenu({ item, path, onClose, onLinkSession }) {
           onClick: () => openUrl(pr.url),
         }, 'open-pr') : null,
       ] : null,
-      (!loading && !query.isError && !resolvedPath && onLinkSession) ? jsx(MenuRow, {
-        icon: 'link',
-        label: 'Link open session…',
-        onClick: () => { onClose?.(); onLinkSession() },
-      }, 'link-session') : null,
+      (!loading && !query.isError && !stalled && !resolvedPath) ? [
+        jsx(MenuRow, { icon: 'folder-opened', label: 'No local worktree', hint: 'start one first', disabled: true }, 'no-wt'),
+        onLinkSession ? jsx(MenuRow, {
+          icon: 'link',
+          label: 'Link open session…',
+          onClick: () => { onClose?.(); onLinkSession() },
+        }, 'link-session') : null,
+      ] : null,
       (externalUrlOk(item?.url) && !(pr?.url && pr.url === item.url) && action.kind !== 'view-pr') ? [
         jsx(MenuDivider, {}, 'div-ext'),
         jsx(MenuRow, { icon: 'link-external', label: 'Open on GitHub', onClick: () => openUrl(item.url) }, 'open-item'),
